@@ -1,0 +1,1 @@
+enum LocationSignal { retry, upgrade }

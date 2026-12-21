@@ -1,0 +1,17 @@
+{
+  "comments": true,
+  "no_globals": true,
+  "enum_directory": true,
+  "bloc_event_file": true,
+  "domain_boundary": true,
+  "data_boundary": true,
+  "presentation_boundary": true,
+  "named_dependencies": true,
+  "named_action_parameters": true,
+  "ui_context": true,
+  "app_theme": true,
+  "widget_barrel": true,
+  "private_widget_helpers": true,
+  "freezed_values": true,
+  "one_type_per_file": true
+}

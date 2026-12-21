@@ -1,0 +1,105 @@
+include: package:flutter_lints/flutter.yaml
+
+analyzer:
+  plugins:
+    - custom_lint
+  language:
+    strict-casts: true # No implicit downcasts from dynamic.
+    strict-inference: true # Require types where inference would fall back to dynamic.
+    strict-raw-types: true # No raw generic types (List instead of List<T>).
+  errors:
+    # Freezed/json_serializable put @JsonKey on factory params; this is the
+    # officially recommended suppression and only affects that pattern.
+    invalid_annotation_target: ignore
+    missing_required_param: true # Reports error if required params are missing.
+    invalid_assignment: true # Reports error when assigning wrong types.
+  exclude:
+    - packages/** # Exclude external package code.
+    - "**/*.g.dart" # json_serializable / easy_localization keys
+    - "**/*.freezed.dart" # Freezed
+    - "**/*.gr.dart" # auto_route
+    - "**/*.config.dart" # injectable
+    - "**/*.mocks.dart" # mockito
+    - lib/config/constants/gen/** # flutter_gen + locale keys
+    - build/** # Build output (e.g. SwiftPM checkouts of plugin sources)
+
+# The spacing rules push `flutter_screenutil` extensions (`16.allPadding`,
+# `8.verticalGap`), which the app does not ship.
+custom_lint:
+  rules:
+    - avoid_edge_insets_all: false
+    - avoid_edge_insets_only: false
+    - avoid_edge_insets_symmetric: false
+    - avoid_sized_box_height: false
+    - avoid_sized_box_width: false
+
+linter:
+  # The lint rules applied to this project. These enforce code style,
+  # readability, and safety. Rules can be disabled per-file using
+  # `// ignore: rule_name` or globally here.
+  rules:
+    # === STYLE & CONSISTENCY ===
+    prefer_relative_imports: true
+    avoid_print: true # Disallows using print(), prefer logger.
+    prefer_single_quotes: true # Enforces single quotes for strings.
+    sort_constructors_first: true # Constructors before other members.
+    prefer_const_constructors: true # Prefer const constructors where possible.
+    prefer_const_constructors_in_immutables: true # Enforce const constructors in immutable classes.
+    prefer_const_declarations: true # Prefer const over final for compile-time constants.
+    prefer_final_locals: true # Make local variables final if not reassigned.
+    directives_ordering: true # Enforce consistent import/export ordering.
+    combinators_ordering: true # Enforce consistent ordering for show/hide combinators.
+    eol_at_end_of_file: true # Require a newline at the end of each file.
+    sort_child_properties_last: true # Put child: last in widget constructors.
+
+    # === BEST PRACTICES ===
+    always_specify_types: false # Explicit typing instead of var.
+    use_key_in_widget_constructors: true # Require Key in widget constructors.
+    require_trailing_commas: true # Require trailing commas in multi-line params.
+    lines_longer_than_80_chars: false # Allow long lines.
+    public_member_api_docs: false # No enforced docs on public APIs.
+    sort_pub_dependencies: false # Don't enforce pubspec deps ordering.
+    use_enums: true # Encourage enums instead of constants/strings.
+    cascade_invocations: true # Use cascades (..) for chained calls.
+    always_declare_return_types: true # Explicit return types on functions.
+    always_put_control_body_on_new_line: true # Control bodies on new lines.
+    always_put_required_named_parameters_first: true # Required named params before optional ones.
+
+    # === ERROR PREVENTION ===
+    unrelated_type_equality_checks: true # Prevent comparing unrelated types.
+    invalid_case_patterns: true # Enforce valid switch/pattern cases.
+    unnecessary_breaks: true # Remove unnecessary breaks.
+    avoid_returning_null_for_void: true # Don’t return null in void funcs.
+    unnecessary_await_in_return: true # Avoid `return await future;`.
+    unnecessary_null_checks: true # Prevent redundant null checks.
+    unnecessary_nullable_for_final_variable_declarations: true # Avoid marking final vars nullable if not needed.
+    null_check_on_nullable_type_parameter: true # Forbid unnecessary null checks on nullable type params.
+    no_literal_bool_comparisons: true # Don’t compare directly with true/false.
+    unnecessary_to_list_in_spreads: true # Avoid redundant .toList() in spread operators.
+    unnecessary_null_aware_operator_on_extension_on_nullable: true # Prevent redundant `?.` on extension calls.
+
+    # === ASYNC SAFETY ===
+    avoid_void_async: true # `void f() async` hides errors; return Future<void>.
+    unawaited_futures: true # Await or explicitly `unawaited(...)` futures.
+    discarded_futures: true # Don't call async functions from sync code silently.
+    avoid_slow_async_io: true
+
+    # === TYPE SAFETY ===
+    avoid_dynamic_calls: true
+    depend_on_referenced_packages: true # Every imported package must be in pubspec.
+    only_throw_errors: true
+
+    # === RESOURCE HANDLING ===
+    cancel_subscriptions: true # Ensure StreamSubscriptions are canceled.
+    close_sinks: true # Ensure sinks (StreamControllers, etc.) are closed.
+
+    # === WIDGET USAGE ===
+    use_decorated_box: true # Prefer DecoratedBox over Container if only decoration is used.
+    use_colored_box: true # Prefer ColoredBox over Container if only color is used.
+    avoid_unnecessary_containers: true # Avoid redundant Containers.
+    avoid_redundant_argument_values: true # Don’t pass args with default values.
+
+    # === OTHER ===
+    prefer_generic_function_type_aliases: true # Prefer generic function type aliases (typedef).
+    join_return_with_assignment: true # Inline assignment and return for conciseness.
+

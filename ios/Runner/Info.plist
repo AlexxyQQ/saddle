@@ -1,0 +1,114 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>$(DEVELOPMENT_LANGUAGE)</string>
+	<key>CFBundleDisplayName</key>
+	<string>Saddle</string>
+	<key>CFBundleExecutable</key>
+	<string>$(EXECUTABLE_NAME)</string>
+	<key>CFBundleIdentifier</key>
+	<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>$(GOOGLE_REVERSED_CLIENT_ID)</string>
+			</array>
+		</dict>
+	</array>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>saddle</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>$(FLUTTER_BUILD_NAME)</string>
+	<key>CFBundleSignature</key>
+	<string>????</string>
+	<key>CFBundleVersion</key>
+	<string>$(FLUTTER_BUILD_NUMBER)</string>
+	<key>LSRequiresIPhoneOS</key>
+	<true/>
+	<key>FIREBASE_ANALYTICS_COLLECTION_ENABLED</key>
+	<false/>
+	<key>UILaunchStoryboardName</key>
+	<string>LaunchScreen</string>
+	<key>UISupportedInterfaceOrientations</key>
+	<array>
+		<string>UIInterfaceOrientationPortrait</string>
+		<string>UIInterfaceOrientationLandscapeLeft</string>
+		<string>UIInterfaceOrientationLandscapeRight</string>
+	</array>
+	<key>UISupportedInterfaceOrientations~ipad</key>
+	<array>
+		<string>UIInterfaceOrientationPortrait</string>
+		<string>UIInterfaceOrientationPortraitUpsideDown</string>
+		<string>UIInterfaceOrientationLandscapeLeft</string>
+		<string>UIInterfaceOrientationLandscapeRight</string>
+	</array>
+	<key>CADisableMinimumFrameDurationOnPhone</key>
+	<true/>
+	<key>UIApplicationSceneManifest</key>
+	<dict>
+		<key>UIApplicationSupportsMultipleScenes</key>
+		<false/>
+		<key>UISceneConfigurations</key>
+		<dict>
+			<key>UIWindowSceneSessionRoleApplication</key>
+			<array>
+				<dict>
+					<key>UISceneClassName</key>
+					<string>UIWindowScene</string>
+					<key>UISceneConfigurationName</key>
+					<string>flutter</string>
+					<key>UISceneDelegateClassName</key>
+					<string>$(PRODUCT_MODULE_NAME).SceneDelegate</string>
+				</dict>
+			</array>
+		</dict>
+	</dict>
+	<key>UIApplicationSupportsIndirectInputEvents</key>
+	<true/>
+	<!-- bluetooth-central keeps the link to the vehicle display alive and lets iOS
+	     finish a pending reconnect while the app is in the background; with
+	     background search on, VehicleSearchCentral (AppDelegate.swift) also uses
+	     CoreBluetooth state restoration so iOS relaunches Saddle when the vehicle
+	     connects after the system ended the app. location
+	     keeps recording the ride route with the screen off (started in the
+	     foreground, with the blue indicator). remote-notification lets FCM wake the
+	     app. Under LiveContainer the host's modes apply; it declares all three. -->
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>bluetooth-central</string>
+		<string>location</string>
+		<string>remote-notification</string>
+	</array>
+	<!-- ============================================================
+	     Permission purpose strings. App Review rejects vague or unused
+	     ones. permission_handler also needs the matching PERMISSION_*
+	     macros in ios/Podfile (see docs/PLATFORM_SETUP.md).
+	     ============================================================ -->
+	<!-- Location: While Using for rides started in the app; Always so a ride that
+	     starts after a background reconnect can still record its route. -->
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Saddle uses your location to plot recorded rides and save where you parked.</string>
+	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+	<string>Allow Always so Saddle can record your ride route when a ride starts with the phone in your pocket.</string>
+	<!-- Contacts -->
+	<key>NSContactsUsageDescription</key>
+	<string>Saddle looks up the caller's name in your contacts so it can show it on your vehicle's display.</string>
+	<!-- Bluetooth -->
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>Saddle connects to your scooter or motorcycle's display over Bluetooth to show live ride data.</string>
+	<!-- Media library: reads the song playing in the Music app for the display's first line. -->
+	<key>NSAppleMusicUsageDescription</key>
+	<string>Saddle shows the song playing in the Music app on your scooter's display.</string>
+	<!-- ===================== Permission strings end ===================== -->
+</dict>
+</plist>

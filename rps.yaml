@@ -1,0 +1,69 @@
+#============================================================
+# 📜 Custom Scripts (via `rps`)
+#  dart pub global activate rps
+#  EG: rps gen · rps run dev · rps build apk prod
+#
+#  Flavored commands read compile-time config from env/<flavor>.json
+#  (copy env/<flavor>.example.json first — see docs/FLAVORS.md).
+#  Release builds are obfuscated; keep build/symbols/ to symbolicate crashes.
+#============================================================
+scripts:
+  #============================================================
+  # 🧹 Maintenance & Code Quality
+  #============================================================
+  get: flutter pub get
+  reset: flutter clean ; flutter pub get ; rps gen
+  fix: dart fix --apply
+  format: dart format lib test
+  analyze: flutter analyze ; dart run custom_lint
+  test: flutter test --coverage
+  # Everything CI checks, in the same order (run before pushing).
+  lint:comments: dart run tool/comment_lint.dart
+  lint:rules: dart run tool/rule_lint.dart
+  lint: rps lint:comments ; rps lint:rules
+  check: rps lint ; rps gen ; dart format --output=none --set-exit-if-changed lib test ; flutter analyze ; flutter test
+
+  #============================================================
+  # 🧬 Code Generation (generated files are git-ignored)
+  #============================================================
+  # build_runner (Freezed, JSON, injectable, auto_route, flutter_gen) + locale keys
+  gen: dart run build_runner build --delete-conflicting-outputs ; rps gen:keys
+  # Create the git-ignored Firebase config from the tracked *.example files (never overwrites)
+  firebase:init: bash scripts/firebase_init.sh
+  gen:changed: dart run tool/build_changed.dart
+  gen:keys: dart run easy_localization:generate -S assets/translations -s en-GB.json -f keys -O lib/config/constants/gen -o locale_keys.g.dart
+  watch: rps gen:keys ; dart run build_runner watch --delete-conflicting-outputs
+  icons: dart run splash_master create ; dart run icons_launcher:create
+
+  #============================================================
+  # ▶️ Run (per flavor)
+  #============================================================
+  run:
+    dev: flutter run --dart-define-from-file=env/dev.json
+    staging: flutter run --dart-define-from-file=env/staging.json
+    prod: flutter run --release --dart-define-from-file=env/prod.json
+    # iPhone, debug unless --release is given: rps run ios dev · rps run ios prod --release
+    ios: bash scripts/run_ios.sh
+
+  #============================================================
+  # 📦 Local builds (per flavor)
+  #============================================================
+  build:
+    apk:
+      dev: flutter build apk --release --obfuscate --split-debug-info=build/symbols/dev --dart-define-from-file=env/dev.json
+      staging: flutter build apk --release --obfuscate --split-debug-info=build/symbols/staging --dart-define-from-file=env/staging.json
+      prod: flutter build apk --release --obfuscate --split-debug-info=build/symbols/prod --dart-define-from-file=env/prod.json
+    appbundle:
+      staging: flutter build appbundle --release --obfuscate --split-debug-info=build/symbols/staging --dart-define-from-file=env/staging.json
+      prod: flutter build appbundle --release --obfuscate --split-debug-info=build/symbols/prod --dart-define-from-file=env/prod.json
+    ipa:
+      staging: flutter build ipa --release --obfuscate --split-debug-info=build/symbols/staging --dart-define-from-file=env/staging.json
+      prod: flutter build ipa --release --obfuscate --split-debug-info=build/symbols/prod --dart-define-from-file=env/prod.json
+
+
+  #============================================================
+  # 🎭 Maestro E2E (local only; see docs/MAESTRO.md)
+  #============================================================
+  maestro: bash scripts/maestro.sh
+  maestro:fast: bash scripts/maestro.sh --no-build
+  maestro:studio: maestro studio

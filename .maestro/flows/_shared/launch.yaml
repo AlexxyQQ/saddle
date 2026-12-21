@@ -1,0 +1,17 @@
+# Cold-start the app on a fresh install, get through onboarding (the first run
+# lands on it now) and wait for the Dashboard screen.
+#
+# `permissions: all: allow` pre-grants what Android allows from the shell so
+# the permissions page has little left to ask; whatever is left is handled by
+# the CTA (see complete_onboarding.yaml).
+appId: com.aayushpandey.saddle
+---
+- launchApp:
+    clearState: true
+    permissions:
+      all: allow
+- runFlow: complete_onboarding.yaml
+- extendedWaitUntil:
+    visible:
+      id: dashboard_title
+    timeout: 15000

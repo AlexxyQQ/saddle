@@ -1,0 +1,9 @@
+# Smoke: app launches, splash hands over to onboarding, which is completed, and Dashboard appears.
+appId: com.aayushpandey.saddle
+tags: [smoke]
+---
+- runFlow: _shared/launch.yaml
+- assertVisible:
+    id: dashboard_title
+- assertVisible:
+    id: dashboard_status

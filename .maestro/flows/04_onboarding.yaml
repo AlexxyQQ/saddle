@@ -1,0 +1,56 @@
+# Onboarding: a first run starts on the launch page, the back chevrons step
+# back one page, and "Pair later" opens Dashboard. A second launch (state kept)
+# skips onboarding. Needs no backend or vehicle: pairing is skipped.
+appId: com.aayushpandey.saddle
+tags: [smoke, onboarding]
+---
+- launchApp:
+    clearState: true
+    permissions:
+      all: allow
+- extendedWaitUntil:
+    visible:
+      id: onboarding_launch_slider
+    timeout: 15000
+
+# Launch -> Permissions -> back to Launch.
+- swipe:
+    start: 14%, 92%
+    end: 96%, 92%
+    duration: 700
+- runFlow:
+    when:
+      visible:
+        id: onboarding_launch_slider
+    commands:
+      - swipe:
+          start: 14%, 89%
+          end: 96%, 89%
+          duration: 700
+- extendedWaitUntil:
+    visible:
+      id: onboarding_permissions_cta
+    timeout: 15000
+- tapOn:
+    id: onboarding_permissions_back
+- extendedWaitUntil:
+    visible:
+      id: onboarding_launch_slider
+    timeout: 10000
+
+# Finish the flow and reach Dashboard.
+- runFlow: _shared/complete_onboarding.yaml
+- extendedWaitUntil:
+    visible:
+      id: dashboard_title
+    timeout: 15000
+
+# Onboarding is done for good: a relaunch without clearing state skips it.
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible:
+      id: dashboard_title
+    timeout: 15000
+- assertNotVisible:
+    id: onboarding_launch_slider

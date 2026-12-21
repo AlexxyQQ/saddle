@@ -1,0 +1,1 @@
+enum SaddleButtonSize { regular, compact }

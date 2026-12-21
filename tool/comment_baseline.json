@@ -1,0 +1,14 @@
+{
+  "lib/core/storage/encrypted_hive_store.dart\n/// App-private storage for sensitive local records: values are AES-GCM": 1,
+  "lib/core/storage/encrypted_hive_store.dart\n/// ciphertext in a Hive box, the encryption key lives in platform secure": 1,
+  "lib/core/storage/encrypted_hive_store.dart\n/// storage.": 1,
+  "lib/core/storage/encrypted_hive_store.dart\n///": 2,
+  "lib/core/storage/encrypted_hive_store.dart\n/// Record **keys are stored in plain text** so [keys] can list them without": 1,
+  "lib/core/storage/encrypted_hive_store.dart\n/// decrypting anything. Use opaque, non-sensitive ids as keys (UUIDs,": 1,
+  "lib/core/storage/encrypted_hive_store.dart\n/// timestamps), never e-mails or other personal data; put that in the value.": 1,
+  "lib/core/storage/encrypted_hive_store.dart\n/// A key is bound to its value (authenticated data), so ciphertext copied to": 1,
+  "lib/core/storage/encrypted_hive_store.dart\n/// another key is rejected.": 1,
+  "lib/core/storage/encrypted_hive_store.dart\n/// If the encryption key is lost (new device restore, cleared keystore) the": 1,
+  "lib/core/storage/encrypted_hive_store.dart\n/// box can never be read again; it is then deleted and recreated empty (with a": 1,
+  "lib/core/storage/encrypted_hive_store.dart\n/// logged warning) instead of failing every operation forever.": 1
+}

@@ -1,0 +1,1 @@
+enum VehicleSearchSignal { nearby, stopRequested }

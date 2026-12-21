@@ -1,0 +1,5 @@
+#!/bin/sh
+# Flutter 3.44 starts whichever `lldb` is first on PATH. With Xcode 27.3, `device process
+# attach` creates no target unless one exists, so `flutter run` hangs while attaching.
+# Delete this once Flutter ships the fix: https://github.com/flutter/flutter/issues/198588
+exec xcrun lldb -O 'script lldb.debugger.CreateTarget("")' "$@"

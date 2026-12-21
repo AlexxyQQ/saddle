@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ride_listener_label">Saddle ride assist</string>
+    <string name="vehicle_search_channel">Vehicle connection</string>
+    <string name="vehicle_search_searching">Searching for your vehicle…</string>
+    <string name="vehicle_search_connected">Connected to your vehicle</string>
+    <string name="vehicle_search_stop">Stop searching</string>
+</resources>

@@ -1,0 +1,53 @@
+# Walk the three onboarding pages (launch -> permissions -> pairing) until the
+# app lands on Home. Needs a first-run app (`clearState: true`).
+#
+# Pairing scans for a real SmartXonnect cluster over Bluetooth. CI devices have
+# none, so the flow taps "Pair later" once the scan settles; a device that does
+# find a cluster can still pair later from the app.
+appId: com.aayushpandey.saddle
+---
+- extendedWaitUntil:
+    visible:
+      id: onboarding_launch_slider
+    timeout: 15000
+- swipe:
+    start: 14%, 92%
+    end: 96%, 92%
+    duration: 700
+- runFlow:
+    when:
+      visible:
+        id: onboarding_launch_slider
+    commands:
+      - swipe:
+          start: 14%, 89%
+          end: 96%, 89%
+          duration: 700
+
+- extendedWaitUntil:
+    visible:
+      id: onboarding_permissions_cta
+    timeout: 15000
+- tapOn:
+    id: onboarding_permissions_cta
+# The battery exemption is a system dialog `permissions: all` can't pre-grant.
+- tapOn:
+    text: 'Allow'
+    optional: true
+- waitForAnimationToEnd:
+    timeout: 5000
+- runFlow:
+    when:
+      notVisible:
+        id: onboarding_pairing_skip
+    commands:
+      - tapOn:
+          id: onboarding_permissions_cta
+
+- extendedWaitUntil:
+    visible:
+      id: onboarding_pairing_skip
+      enabled: true
+    timeout: 30000
+- tapOn:
+    id: onboarding_pairing_skip

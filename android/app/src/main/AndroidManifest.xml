@@ -1,0 +1,148 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- ================================================================
+         Permissions Saddle uses. Every dangerous permission must be justified
+         in the Play Console and is shown to the user. Plugins merge their own
+         required permissions (e.g. firebase_messaging adds WAKE_LOCK,
+         ACCESS_NETWORK_STATE), so only list what the app itself requests.
+         Keep this list in sync with lib/features/permission/ and
+         docs/PLATFORM_SETUP.md.
+         ================================================================ -->
+
+    <!-- Network (normal permission, always needed) -->
+    <uses-permission android:name="android.permission.INTERNET"/>
+
+    <!-- Notifications (firebase_messaging + awesome_notifications) and the
+         ongoing background vehicle search notification. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <uses-permission android:name="android.permission.VIBRATE"/>
+
+    <!-- Location (geolocator) — foreground only. Never add
+         ACCESS_BACKGROUND_LOCATION without a Play Console declaration. -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
+
+    <!-- Contacts (read-only): caller names on the display -->
+    <uses-permission android:name="android.permission.READ_CONTACTS"/>
+
+    <!-- Bluetooth (API 31+): scan without deriving location, connect to paired devices -->
+    <uses-permission android:name="android.permission.BLUETOOTH_SCAN"
+        android:usesPermissionFlags="neverForLocation"/>
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT"/>
+    <!-- Bluetooth (API 30 and below) -->
+    <uses-permission android:name="android.permission.BLUETOOTH"
+        android:maxSdkVersion="30"/>
+    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN"
+        android:maxSdkVersion="30"/>
+
+    <!-- Phone state (read-only; no CALL_PHONE — use an ACTION_DIAL intent instead) -->
+    <uses-permission android:name="android.permission.READ_PHONE_STATE"/>
+    <!-- Handlebar buttons accept or reject a ringing call (see CallControl) -->
+    <uses-permission android:name="android.permission.ANSWER_PHONE_CALLS"/>
+
+    <!-- Missed-call count on the cluster; requested with the phone group -->
+    <uses-permission android:name="android.permission.READ_CALL_LOG"/>
+
+    <!-- Ride check-in and reject-with-text replies -->
+    <uses-permission android:name="android.permission.SEND_SMS"/>
+
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION"/>
+
+    <!-- Restarts background vehicle search after a reboot (BootReceiver) -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
+
+    <!-- Keeps the cluster link alive in the background while riding -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"/>
+    <!-- ======================= Permissions end ======================= -->
+
+    <!-- allowBackup="false": tokens, settings and logs are never copied to cloud
+         or device-to-device backups. If you ever enable backup, keep the
+         exclusion rules in res/xml/data_extraction_rules.xml + backup_rules.xml.
+         Cleartext HTTP is blocked; see res/xml/network_security_config.xml
+         (debug builds allow it for emulator/localhost only). -->
+    <application
+        android:label="Saddle"
+        android:name="${applicationName}"
+        android:icon="@mipmap/ic_launcher"
+        android:allowBackup="false"
+        android:fullBackupContent="@xml/backup_rules"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:usesCleartextTraffic="false"
+        android:networkSecurityConfig="@xml/network_security_config">
+
+        <!-- Background vehicle search: survives swipe-away (stopWithTask=false; the
+             service stops itself on task removal unless search is on). -->
+        <service android:name=".VehicleSessionService" android:exported="false"
+            android:foregroundServiceType="connectedDevice|location" android:stopWithTask="false"/>
+
+        <receiver android:name=".VehicleSearchReceiver" android:exported="false"/>
+
+        <receiver android:name=".BootReceiver" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED"/>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
+            </intent-filter>
+        </receiver>
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTop"
+            android:taskAffinity=""
+            android:theme="@style/LaunchTheme"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"
+            android:hardwareAccelerated="true"
+            android:windowSoftInputMode="adjustResize">
+
+            <meta-data
+              android:name="io.flutter.embedding.android.NormalTheme"
+              android:resource="@style/NormalTheme"
+              />
+
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity>
+
+        <service
+            android:name=".RideNotificationListener"
+            android:label="@string/ride_listener_label"
+            android:exported="true"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+
+        <meta-data
+            android:name="flutterEmbedding"
+            android:value="2" />
+
+        <meta-data
+            android:name="firebase_analytics_collection_enabled"
+            android:value="false" />
+
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_icon"
+            android:resource="@drawable/ic_notification" />
+
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_color"
+            android:resource="@color/notificationAccent" />
+
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_channel_id"
+            android:value="high_importance" />
+
+    </application>
+
+    <queries>
+        <package android:name="com.google.android.apps.maps" />
+        <intent>
+            <action android:name="android.intent.action.PROCESS_TEXT"/>
+            <data android:mimeType="text/plain"/>
+        </intent>
+    </queries>
+</manifest>
