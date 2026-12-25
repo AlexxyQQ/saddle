@@ -676,7 +676,7 @@ void main() {
         ),
       );
       await link.sendDisplayText();
-      expect(writes.last, TextFrames.lineTwo(value: '180 km REC GPS'));
+      expect(writes.last, TextFrames.lineTwo(value: '180 km R G'));
       rideActivity.update(
         activity: const RideActivity(
           recording: true,
@@ -684,7 +684,7 @@ void main() {
         ),
       );
       await link.sendDisplayText();
-      expect(writes.last, TextFrames.lineTwo(value: '180 km REC'));
+      expect(writes.last, TextFrames.lineTwo(value: '180 km R'));
       rideActivity.update(activity: const RideActivity());
       await link.sendDisplayText();
       expect(writes.last, TextFrames.lineTwo(value: '180 km'));

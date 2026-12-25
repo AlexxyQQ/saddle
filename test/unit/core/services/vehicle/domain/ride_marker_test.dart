@@ -21,40 +21,21 @@ void main() {
       );
     });
 
-    test('adds GPS only while the location has a fix', () {
-      expect(
-        RideMarker.of(activity: riding(RideLocationState.fixed)),
-        'REC GPS',
-      );
+    test('adds G only while the location has a fix', () {
+      expect(RideMarker.of(activity: riding(RideLocationState.fixed)), 'R G');
       for (final location in [
         RideLocationState.acquiring,
         RideLocationState.lost,
         RideLocationState.denied,
       ]) {
-        expect(RideMarker.of(activity: riding(location)), 'REC');
+        expect(RideMarker.of(activity: riding(location)), 'R');
       }
-    });
-
-    test('has a compact form', () {
-      expect(
-        RideMarker.of(activity: riding(RideLocationState.fixed), compact: true),
-        'RG',
-      );
-      expect(
-        RideMarker.of(activity: riding(RideLocationState.lost), compact: true),
-        'R',
-      );
     });
 
     test('only uses characters the display renders', () {
       for (final location in RideLocationState.values) {
-        for (final compact in [false, true]) {
-          final marker = RideMarker.of(
-            activity: riding(location),
-            compact: compact,
-          );
-          expect(TextFrames.displayText(value: marker), marker);
-        }
+        final marker = RideMarker.of(activity: riding(location));
+        expect(TextFrames.displayText(value: marker), marker);
       }
     });
   });
@@ -71,14 +52,14 @@ void main() {
       );
     });
 
-    test('appends the full marker when it fits', () {
+    test('appends the marker when it fits', () {
       expect(
         RideMarker.append(
           line: '180 km',
           activity: riding(RideLocationState.fixed),
           max: max,
         ),
-        '180 km REC GPS',
+        '180 km R G',
       );
     });
 
@@ -89,21 +70,21 @@ void main() {
           activity: riding(RideLocationState.acquiring),
           max: max,
         ),
-        'REC',
+        'R',
       );
     });
 
-    test('switches to the compact marker and trims a long line', () {
+    test('trims a long line to keep the marker', () {
       final line = RideMarker.append(
         line: 'Good morning Ayaan',
         activity: riding(RideLocationState.fixed),
         max: max,
       );
-      expect(line, 'Good morning A RG');
+      expect(line, 'Good morning R G');
       expect(line.length, lessThanOrEqualTo(max));
     });
 
-    test('keeps the compact marker when the line is just short of full', () {
+    test('keeps the whole line when the marker just fits', () {
       expect(
         RideMarker.append(
           line: 'Ride safe today',

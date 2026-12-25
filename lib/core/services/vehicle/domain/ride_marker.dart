@@ -1,20 +1,14 @@
 import 'entities/ride_activity.dart';
 
 abstract final class RideMarker {
-  static const String recording = 'REC';
-  static const String location = 'GPS';
-  static const String compactRecording = 'R';
-  static const String compactLocation = 'G';
+  static const String recording = 'R';
+  static const String location = 'G';
 
-  static String of({required RideActivity activity, bool compact = false}) {
+  static String of({required RideActivity activity}) {
     if (!activity.recording) {
       return '';
     }
-    if (compact) {
-      return activity.location.recorded
-          ? '$compactRecording$compactLocation'
-          : compactRecording;
-    }
+    // A space, not a hyphen: the display cannot show punctuation.
     return activity.location.recorded ? '$recording $location' : recording;
   }
 
@@ -24,21 +18,8 @@ abstract final class RideMarker {
     required int max,
   }) {
     final base = line.trim();
-    final full = of(activity: activity);
-    if (full.isEmpty) {
-      return base;
-    }
-    if (base.isEmpty) {
-      return _fit(base: base, marker: full, max: max);
-    }
-    if (base.length + 1 + full.length <= max) {
-      return '$base $full';
-    }
-    return _fit(
-      base: base,
-      marker: of(activity: activity, compact: true),
-      max: max,
-    );
+    final marker = of(activity: activity);
+    return marker.isEmpty ? base : _fit(base: base, marker: marker, max: max);
   }
 
   static String _fit({
