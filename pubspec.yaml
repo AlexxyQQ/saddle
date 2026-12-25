@@ -3,7 +3,7 @@ description: "Saddle: a companion app for TVS SmartXonnect scooter displays."
 
 publish_to: "none"
 
-version: 1.0.0+1
+version: 1.0.0+2
 
 environment:
   sdk: ^3.10.4
@@ -57,7 +57,6 @@ dependencies:
   geocoding: ^4.0.0
   geolocator: ^14.0.2 # Access GPS/Location services
 
-
   # ============================================================
   # 🔔 Notifications & Firebase
   # ============================================================
@@ -65,10 +64,8 @@ dependencies:
   firebase_core: ^4.4.0 # Core Firebase setup
   firebase_analytics: ^12.6.1 # Optional Firebase analytics destination
 
-
   firebase_messaging: ^16.1.1 # FCM (Push Notifications)
   awesome_notifications: ^0.10.1 # Local notifications & custom sounds
-
 
   # ============================================================
   # 🌍 Localization & Formatting
