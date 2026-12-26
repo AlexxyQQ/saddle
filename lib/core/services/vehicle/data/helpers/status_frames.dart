@@ -8,6 +8,10 @@ import 'frame_ids.dart';
 abstract final class StatusFrames {
   static const Duration interval = Duration(seconds: 2);
   static const Set<int> _raiderCallCodes = {1, 2, 5};
+  static const int findMeFrameCount = 10;
+  static const int maxUnread = 255;
+  static const int apacheOverspeedOff = 0xFF;
+  static const List<int> disconnectTail = [0x10, 0x11, 0x12];
 
   static List<int> encode({
     required VehicleModel model,
@@ -22,43 +26,52 @@ abstract final class StatusFrames {
     final signal = phone.signalLevel.clamp(0, 9) << 4;
     final netBatt = signal | batteryLevel(percent: phone.batteryPercent);
     final missed = phone.missedCalls.clamp(0, 255);
+    final unread = model.capabilities.unreadCount
+        ? phone.unreadMessages.clamp(0, maxUnread)
+        : 0;
+    final findMeFlag = findMe && model.capabilities.findMe ? 1 : 0;
     final body = switch (model.family) {
       VehicleFamily.jupiter => [
         netBatt,
         overspeedKmh ?? model.overspeedOff,
         (temperatureC + 40).clamp(-128, 127),
         0,
-        ..._time(now: now, pmFlag: 1),
+        ..._time(now: now),
         missed,
         phone.networkType,
         ..._date(now: now),
         0,
         0,
-        if (findMe && model.capabilities.findMe) 1 else 0,
+        findMeFlag,
       ],
       VehicleFamily.ntorq => [
         netBatt,
         overspeedKmh ?? 0xFF,
         temperatureC,
         0,
-        ..._time(now: now, pmFlag: 0),
+        ..._time(now: now),
         missed,
         phone.networkType,
         ..._date(now: now),
         0,
         0,
-        if (model == VehicleModel.ntorqU577Base) 0 else ...[0, call.code],
+        if (model == VehicleModel.ntorqU577Base)
+          0
+        else ...[
+          findMeFlag,
+          call.code,
+        ],
       ],
       VehicleFamily.smartXonnect => [
         netBatt,
         overspeedKmh ?? 120,
         0,
         2,
-        ..._time(now: now, pmFlag: 1),
+        ..._time(now: now),
         missed,
         0,
         ..._date(now: now),
-        0,
+        unread,
         0,
         0,
         0,
@@ -68,11 +81,11 @@ abstract final class StatusFrames {
         overspeedKmh ?? 120,
         temperatureC.clamp(0, 127),
         2,
-        ..._time(now: now, pmFlag: 1),
+        ..._time(now: now),
         missed,
         phone.networkType,
         ..._date(now: now),
-        0,
+        unread,
         0,
         0,
         if (_raiderCallCodes.contains(call.code)) call.code else 0,
@@ -91,11 +104,11 @@ abstract final class StatusFrames {
         overspeedKmh ?? 120,
         0,
         0,
-        ..._time(now: now, pmFlag: 1),
+        ..._time(now: now),
         missed,
         0,
         ..._date(now: now),
-        0,
+        unread,
         0,
         0,
         0,
@@ -115,6 +128,17 @@ abstract final class StatusFrames {
     );
   }
 
+  static List<int> disconnect({required VehicleModel model}) =>
+      FrameBuilder.frame(
+        start: FrameIds.start,
+        did: FrameIds.status,
+        payload: [
+          if (model.family == VehicleFamily.smartXonnect) 0 else 1,
+          ...List<int>.filled(13, 0),
+          ...disconnectTail,
+        ],
+      );
+
   static List<int> _apache({
     required VehicleModel model,
     required DateTime now,
@@ -129,10 +153,10 @@ abstract final class StatusFrames {
     final call = callState == VehicleCallState.idle ? 0 : callState.code;
     return [
       netBatt,
-      overspeedKmh ?? 120,
+      overspeedKmh ?? (legacy ? model.overspeedOff : apacheOverspeedOff),
       0,
       if (legacy) 2 else 0,
-      ..._time(now: now, pmFlag: legacy ? 1 : 0),
+      ..._time(now: now),
       missed,
       if (legacy) 0 else networkType,
       ..._date(now: now),
@@ -169,7 +193,7 @@ abstract final class StatusFrames {
       0x78,
       (temperatureC + 127).clamp(0, 255),
       2,
-      ..._time(now: now, pmFlag: 1),
+      ..._time(now: now),
       phone.missedCalls.clamp(0, 99),
       phone.networkType,
       ...tail,
@@ -213,13 +237,13 @@ abstract final class StatusFrames {
         _ => 0,
       };
 
-  static List<int> _time({required DateTime now, required int pmFlag}) {
+  static List<int> _time({required DateTime now}) {
     final hour = now.hour % 12;
     return [
       hour == 0 ? 12 : hour,
       now.minute,
       now.second,
-      if (now.hour >= 12) pmFlag else 1 - pmFlag,
+      if (now.hour >= 12) 1 else 0,
     ];
   }
 

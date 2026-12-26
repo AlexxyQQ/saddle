@@ -12,6 +12,16 @@ object NotificationRelay : EventChannel.StreamHandler {
     private val maps = LinkedHashMap<String, Map<String, Any?>>()
     private val calls = LinkedHashMap<String, Map<String, Any?>>()
     private var phone: Map<String, Any?>? = null
+    private var counts: Map<String, Any?> = emptyCounts()
+
+    fun emptyCounts(): Map<String, Any?> = mapOf(
+        "type" to "counts",
+        "whatsappMessages" to 0,
+        "whatsappChats" to 0,
+        "facebook" to 0,
+        "instagram" to 0,
+        "unreadSms" to 0,
+    )
 
     fun mapsPosted(key: String, event: Map<String, Any?>) = post {
         maps[key] = event
@@ -44,11 +54,26 @@ object NotificationRelay : EventChannel.StreamHandler {
         emit(event)
     }
 
-    fun sync(mapsNow: Map<String, Map<String, Any?>>, callsNow: Map<String, Map<String, Any?>>) = post {
+    fun countsChanged(next: Map<String, Any?>) = post {
+        if (next == counts) return@post
+        counts = next
+        emit(next)
+    }
+
+    fun smsPosted(sender: String) = post {
+        emit(mapOf("type" to "sms", "sender" to sender))
+    }
+
+    fun sync(
+        mapsNow: Map<String, Map<String, Any?>>,
+        callsNow: Map<String, Map<String, Any?>>,
+        countsNow: Map<String, Any?> = emptyCounts(),
+    ) = post {
         maps.clear()
         maps.putAll(mapsNow)
         calls.clear()
         calls.putAll(callsNow)
+        counts = countsNow
         emit(snapshot())
     }
 
@@ -68,6 +93,7 @@ object NotificationRelay : EventChannel.StreamHandler {
         "maps" to maps.values.toList(),
         "calls" to calls.values.toList(),
         "phone" to phone,
+        "counts" to counts,
     )
 
     private fun emit(event: Map<String, Any?>) {

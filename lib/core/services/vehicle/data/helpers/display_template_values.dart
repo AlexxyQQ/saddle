@@ -2,6 +2,7 @@ import '../../domain/entities/ambient_conditions.dart';
 import '../../domain/entities/now_playing.dart';
 import '../../domain/entities/phone_status.dart';
 import '../../domain/entities/range_estimate.dart';
+import '../../domain/entities/social_counts.dart';
 import '../../domain/entities/vehicle_display_settings.dart';
 import '../../domain/entities/vehicle_telemetry.dart';
 import '../../domain/enums/display_token.dart';
@@ -36,6 +37,7 @@ abstract final class DisplayTemplateValues {
     RangeEstimate? range,
     String? caller,
     NowPlaying? track,
+    SocialCounts social = const SocialCounts(),
   }) {
     final song = track != null && track.shown ? track : null;
     final temperature = ambient.temperatureC;
@@ -63,6 +65,9 @@ abstract final class DisplayTemplateValues {
       DisplayToken.range: (range?.km ?? telemetry.rangeKm)?.toString(),
       DisplayToken.fuel: fuel?.toString(),
       DisplayToken.mileage: telemetry.averageEconomyKmpl?.toString(),
+      DisplayToken.whatsapp: social.whatsappMessages > 0
+          ? '${social.whatsappMessages}'
+          : null,
       DisplayToken.missed: phone.missedCalls > 0
           ? '${phone.missedCalls}'
           : null,

@@ -42,8 +42,13 @@
     <!-- Missed-call count on the cluster; requested with the phone group -->
     <uses-permission android:name="android.permission.READ_CALL_LOG"/>
 
-    <!-- Ride check-in and reject-with-text replies -->
+    <!-- Crash alert texts to emergency contacts and reject-with-text replies -->
     <uses-permission android:name="android.permission.SEND_SMS"/>
+
+    <!-- Crash alert: the countdown notification opens over the lock screen and
+         the CPU stays awake for the 60 s countdown -->
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT"/>
+    <uses-permission android:name="android.permission.WAKE_LOCK"/>
 
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE"/>
@@ -77,6 +82,8 @@
             android:foregroundServiceType="connectedDevice|location" android:stopWithTask="false"/>
 
         <receiver android:name=".VehicleSearchReceiver" android:exported="false"/>
+
+        <receiver android:name=".CrashAlertReceiver" android:exported="false"/>
 
         <receiver android:name=".BootReceiver" android:exported="true">
             <intent-filter>

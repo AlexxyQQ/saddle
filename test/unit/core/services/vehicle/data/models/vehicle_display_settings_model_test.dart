@@ -27,4 +27,22 @@ void main() {
       expect(read(model.toJson()), pin);
     }
   });
+
+  test('native music and message counts default off and serialize', () {
+    final defaults = VehicleDisplaySettingsModel.fromJson(const {}).toEntity();
+    expect(defaults.nativeMusic, isFalse);
+    expect(defaults.messageCounts, isFalse);
+
+    final model = VehicleDisplaySettingsModel.fromEntity(
+      settings: const VehicleDisplaySettings(
+        nativeMusic: true,
+        messageCounts: true,
+      ),
+    );
+    final roundTrip = VehicleDisplaySettingsModel.fromJson(
+      model.toJson(),
+    ).toEntity();
+    expect(roundTrip.nativeMusic, isTrue);
+    expect(roundTrip.messageCounts, isTrue);
+  });
 }

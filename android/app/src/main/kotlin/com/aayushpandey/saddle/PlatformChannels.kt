@@ -54,6 +54,7 @@ class PlatformChannels(private val context: Context, private val messenger: Bina
         CallStateWatcher.hold(context, CALL_STATE_HOLDER)
         MethodChannel(messenger, RIDE_CHANNEL).setMethodCallHandler(::onRideCall)
         VehicleSearchChannel.attach(context, messenger)
+        CrashAlertChannel.attach(context, messenger)
     }
 
     private fun onRideCall(call: MethodCall, result: MethodChannel.Result) {

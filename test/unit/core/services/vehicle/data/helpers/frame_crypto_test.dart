@@ -31,7 +31,7 @@ void main() {
           key: VehicleModel.ntorqU716.txXor,
         ),
       ),
-      '5b 4a de 14 f5 eb e2 ee ec eb eb ef ef e0 f1 eb eb eb 14 ff',
+      '5b 4a de 14 f5 eb e2 ee ec ea eb ef ef e0 f1 eb eb eb 14 ff',
     );
   });
 

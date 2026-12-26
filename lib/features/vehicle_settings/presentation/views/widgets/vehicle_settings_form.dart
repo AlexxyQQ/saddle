@@ -4,6 +4,7 @@ import '../../../../../core/presentation/design/design.dart';
 import '../../bloc/vehicle_settings_bloc.dart';
 import 'vehicle_garage_card.dart';
 import 'vehicle_model_picker.dart';
+import 'vehicle_music_tile.dart';
 import 'vehicle_overspeed_tile.dart';
 import 'vehicle_profile_prompt_card.dart';
 import 'vehicle_ride_assist_tile.dart';
@@ -19,7 +20,8 @@ class VehicleSettingsForm extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final connection = VehicleSettingsSlots.maybeOf(context)?.connection;
+    final slots = VehicleSettingsSlots.maybeOf(context);
+    final connection = slots?.connection;
     return Padding(
       key: const Key('vehicle_settings_form'),
       padding: const EdgeInsets.symmetric(
@@ -34,8 +36,11 @@ class VehicleSettingsForm extends StatelessWidget {
             VehicleTextFields(state: state),
             VehicleOverspeedTile(state: state),
             VehicleWeatherTile(state: state),
+            VehicleMusicTile(state: state),
             VehicleRideAssistTile(state: state),
+            ?slots?.clusterControl,
             ?connection,
+            ?slots?.appRows,
             Padding(
               padding: const EdgeInsets.only(bottom: SaddleSpacing.sectionGap),
               child: VehicleSendButton(state: state),

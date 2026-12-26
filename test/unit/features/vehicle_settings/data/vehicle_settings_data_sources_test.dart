@@ -213,6 +213,8 @@ void main() {
         showCaller: false,
         callButtons: false,
         rejectSms: true,
+        nativeMusic: true,
+        messageCounts: true,
         rejectSmsText: '  On the scooter  ',
       ),
     );
@@ -223,6 +225,8 @@ void main() {
         showCaller: false,
         callButtons: false,
         rejectSms: true,
+        nativeMusic: true,
+        messageCounts: true,
         rejectSmsText: 'On the scooter',
       ),
     );
@@ -232,6 +236,8 @@ void main() {
     expect(read.showCaller, isFalse);
     expect(read.callButtons, isFalse);
     expect(read.rejectSms, isTrue);
+    expect(read.nativeMusic, isTrue);
+    expect(read.messageCounts, isTrue);
     expect(read.rejectSmsText, 'On the scooter');
   });
 }

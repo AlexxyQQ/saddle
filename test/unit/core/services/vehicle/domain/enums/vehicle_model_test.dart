@@ -29,10 +29,17 @@ void main() {
     }
   });
 
-  test('find my vehicle exists only on the Jupiter U279', () {
-    expect(VehicleModel.values.where((model) => model.capabilities.findMe), [
-      VehicleModel.jupiterU279,
-    ]);
+  test('find my vehicle exists on the Jupiter family models that set it', () {
+    expect(
+      VehicleModel.values.where((model) => model.capabilities.findMe).toSet(),
+      {
+        VehicleModel.jupiterU279,
+        VehicleModel.jupiterU566,
+        VehicleModel.jupiterU745,
+        VehicleModel.zestU714,
+        VehicleModel.ntorqU812,
+      },
+    );
   });
 
   test('navigation layout follows the family', () {
@@ -243,5 +250,36 @@ void main() {
       VehicleModel.apacheRtr310,
     });
     expect(VehicleModel.ronin.family, VehicleFamily.ronin);
+  });
+
+  test('capability flags follow the observed layouts', () {
+    List<VehicleModel> with_(bool Function(VehicleModel) test) =>
+        VehicleModel.values.where(test).toList();
+    expect(with_((m) => m.capabilities.tyrePressure).toSet(), {
+      VehicleModel.apacheRr310,
+      VehicleModel.apacheRtr310,
+    });
+    expect(with_((m) => m.capabilities.ancsControl).toSet(), {
+      VehicleModel.ntorqU577Base,
+      VehicleModel.ntorqU577Premium,
+    });
+    expect(
+      with_((m) => m.capabilities.unreadCount).toSet(),
+      with_((m) => m.capabilities.smsSender).toSet(),
+    );
+    expect(VehicleModel.raider.capabilities.warningLamps, isTrue);
+    expect(VehicleModel.ntorqU812.capabilities.warningLamps, isFalse);
+    expect(VehicleModel.ntorqU458.capabilities.findMe, isFalse);
+    expect(VehicleModel.ntorqU377.capabilities.findMe, isFalse);
+    expect(VehicleModel.iqubeU829.capabilities.brightness, isFalse);
+    expect(VehicleModel.raider.capabilities.brightness, isFalse);
+  });
+
+  test('throttle divisor follows the parsers', () {
+    expect(VehicleModel.apacheRr310.throttleDivisor, 1);
+    expect(VehicleModel.raider.throttleDivisor, 2);
+    expect(VehicleModel.ntorqU812.throttleDivisor, 2);
+    expect(VehicleModel.apacheU796.throttleDivisor, isNull);
+    expect(VehicleModel.iqubeU829.throttleDivisor, isNull);
   });
 }

@@ -1,4 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:saddle/core/services/vehicle/domain/entities/message_counts.dart';
+import 'package:saddle/core/services/vehicle/domain/entities/social_counts.dart';
 import 'package:saddle/core/services/vehicle/domain/enums/maneuver.dart';
 import 'package:saddle/features/ride_assist/data/models/ride_event_model.dart';
 import 'package:saddle/features/ride_assist/domain/entities/ride_notice.dart';
@@ -202,5 +204,63 @@ void main() {
     });
     expect(model.maps.single.key, 'a');
     expect(model.phone?.state, 'offhook');
+  });
+
+  test('counts and sms events convert to ride notices', () {
+    expect(
+      RideEventModel.fromJson(const {
+        'type': 'counts',
+        'whatsappMessages': 5,
+        'whatsappChats': 2,
+        'facebook': 1,
+        'instagram': 3,
+        'unreadSms': 4,
+      }).toEntity(),
+      const [
+        RideNotice.messageCounts(
+          counts: MessageCounts(
+            social: SocialCounts(
+              whatsappMessages: 5,
+              whatsappChats: 2,
+              facebook: 1,
+              instagram: 3,
+            ),
+            unreadSms: 4,
+          ),
+        ),
+      ],
+    );
+    expect(
+      RideEventModel.fromJson(const {
+        'type': 'sms',
+        'sender': ' Mom ',
+      }).toEntity(),
+      const [RideNotice.smsReceived(sender: 'Mom')],
+    );
+    expect(
+      RideEventModel.fromJson(const {'type': 'sms', 'sender': '  '}).toEntity(),
+      isEmpty,
+    );
+  });
+
+  test('snapshot replays message counts when present', () {
+    final notices = RideEventModel.fromJson(const {
+      'type': 'snapshot',
+      'counts': {
+        'type': 'counts',
+        'whatsappMessages': 2,
+        'whatsappChats': 1,
+        'unreadSms': 1,
+      },
+    }).toEntity();
+    expect(
+      notices.last,
+      const RideNotice.messageCounts(
+        counts: MessageCounts(
+          social: SocialCounts(whatsappMessages: 2, whatsappChats: 1),
+          unreadSms: 1,
+        ),
+      ),
+    );
   });
 }

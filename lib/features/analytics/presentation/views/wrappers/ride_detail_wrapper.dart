@@ -5,7 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:get_it/get_it.dart';
 
-import '../../bloc/ride_basemap_cubit.dart';
+import '../../../../../core/presentation/map/bloc/ride_basemap_cubit.dart';
 import '../../bloc/ride_detail_bloc.dart';
 import '../screens/ride_detail_screen.dart';
 

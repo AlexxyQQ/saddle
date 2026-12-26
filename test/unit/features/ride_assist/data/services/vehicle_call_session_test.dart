@@ -104,6 +104,15 @@ class _Link implements IVehicleLink {
     required Duration hold,
   }) => send(frame: frame);
 
+  @override
+  Future<bool> startFindMe() async => false;
+
+  @override
+  void pauseCycle({required Duration maxPause}) {}
+
+  @override
+  void resumeCycle() {}
+
   Future<void> close() => telemetry$.close();
 }
 

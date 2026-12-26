@@ -1,6 +1,7 @@
 import '../entities/vehicle_capabilities.dart';
 import '../entities/vehicle_specs.dart';
 import 'maneuver.dart';
+import 'music_layout.dart';
 import 'vehicle_family.dart';
 import 'vehicle_series.dart';
 
@@ -101,6 +102,7 @@ enum VehicleModel {
 
   static const VehicleModel fallback = VehicleModel.ntorqU812;
   static const int fullToleranceSteps = 1;
+  static const int lcdClusterModelCode = 0xE3;
 
   static const Map<int, int> _newNtorqArrows = {
     0: 0,
@@ -135,6 +137,27 @@ enum VehicleModel {
     8: 22,
     15: 2,
     16: 12,
+    65: 27,
+    66: 28,
+    67: 29,
+    68: 48,
+    69: 31,
+    70: 32,
+    71: 33,
+  };
+
+  static const Map<int, int> _apacheHexArrows = {
+    0: 0,
+    1: 1,
+    2: 2,
+    3: 10,
+    4: 11,
+    5: 12,
+    6: 9,
+    7: 57,
+    8: 22,
+    15: 7,
+    16: 17,
     65: 27,
     66: 28,
     67: 29,
@@ -208,7 +231,81 @@ enum VehicleModel {
 
   bool get isNtorq => series == VehicleSeries.ntorq;
 
-  VehicleCapabilities get capabilities => switch (family) {
+  bool get isApache310 =>
+      this == VehicleModel.apacheRr310 || this == VehicleModel.apacheRtr310;
+
+  bool get isOldStackApache =>
+      this == VehicleModel.apacheU449 || this == VehicleModel.apacheU469;
+
+  bool get usesNewStack => switch (this) {
+    VehicleModel.ntorqU716 ||
+    VehicleModel.ntorqU577Base ||
+    VehicleModel.ntorqU577Premium ||
+    VehicleModel.ntorqU812 ||
+    VehicleModel.jupiterU279 ||
+    VehicleModel.jupiterU566 ||
+    VehicleModel.jupiterU745 ||
+    VehicleModel.zestU714 ||
+    VehicleModel.apacheRr310 ||
+    VehicleModel.apacheRtr310 ||
+    VehicleModel.apacheU796 ||
+    VehicleModel.apacheU797 ||
+    VehicleModel.apacheN597 => true,
+    _ => false,
+  };
+
+  bool get isJupiterFindMe => switch (this) {
+    VehicleModel.jupiterU279 ||
+    VehicleModel.jupiterU566 ||
+    VehicleModel.jupiterU745 ||
+    VehicleModel.zestU714 ||
+    VehicleModel.ntorqU812 => true,
+    _ => false,
+  };
+
+  MusicLayout get musicLayout => switch (this) {
+    VehicleModel.jupiterU279 ||
+    VehicleModel.jupiterU566 ||
+    VehicleModel.jupiterU745 => MusicLayout.standard,
+    VehicleModel.ntorqU577Premium ||
+    VehicleModel.apacheRr310 ||
+    VehicleModel.apacheRtr310 ||
+    VehicleModel.apacheN597 => MusicLayout.timed,
+    _ => MusicLayout.none,
+  };
+
+  int? get throttleDivisor => switch (this) {
+    _ when isApache310 => 1,
+    _ when family == VehicleFamily.apache && !isOldStackApache => null,
+    _ when family == VehicleFamily.iqube => null,
+    _ => 2,
+  };
+
+  VehicleCapabilities get capabilities => _familyCapabilities.copyWith(
+    findMe: isJupiterFindMe,
+    musicLayout: musicLayout,
+    socialFrame: usesNewStack,
+    brightness: usesNewStack,
+    ancsControl:
+        this == VehicleModel.ntorqU577Base ||
+        this == VehicleModel.ntorqU577Premium,
+    disconnectFrame:
+        isApache310 ||
+        family == VehicleFamily.smartXonnect ||
+        family == VehicleFamily.n360 ||
+        family == VehicleFamily.ronin,
+    tyrePressure: isApache310,
+    unreadCount:
+        family == VehicleFamily.smartXonnect ||
+        family == VehicleFamily.n360 ||
+        family == VehicleFamily.ronin,
+    warningLamps:
+        family == VehicleFamily.n360 ||
+        family == VehicleFamily.ronin ||
+        family == VehicleFamily.apache,
+  );
+
+  VehicleCapabilities get _familyCapabilities => switch (family) {
     VehicleFamily.jupiter => VehicleCapabilities(
       music: true,
       weather: true,
@@ -216,7 +313,6 @@ enum VehicleModel {
       socialCounts: true,
       smsSender: false,
       navigation: family.navLayout,
-      findMe: this == VehicleModel.jupiterU279,
     ),
     VehicleFamily.ntorq => VehicleCapabilities(
       music: true,
@@ -282,12 +378,25 @@ enum VehicleModel {
 
   bool get hasTft => capabilities.weather;
 
-  int pictogram({required Maneuver maneuver}) {
+  int pictogram({required Maneuver maneuver, int? vehicleModelCode}) {
     int? fromTable(Map<int, int> table) =>
         table[maneuver.mappls] ??
         (maneuver.isRoundabout ? table[Maneuver.roundabout.mappls] : null);
     return switch (this) {
-      VehicleModel.raider => _raiderArrows[maneuver.mappls] ?? 0,
+      VehicleModel.raider when vehicleModelCode == lcdClusterModelCode =>
+        _raiderArrows[maneuver.mappls] ?? 0,
+      VehicleModel.raider ||
+      VehicleModel.apacheRr310 ||
+      VehicleModel.apacheRtr310 ||
+      VehicleModel.ntorqSmartXonnect ||
+      VehicleModel.jupiterU408 ||
+      VehicleModel.jupiterU532 => maneuver.mappls,
+      VehicleModel.apacheU796 ||
+      VehicleModel.apacheU797 ||
+      VehicleModel.apacheN597 => int.parse(
+        '${_apacheHexArrows[maneuver.mappls] ?? 0}',
+        radix: 16,
+      ),
       VehicleModel.jupiterU279 ||
       VehicleModel.jupiterU745 ||
       VehicleModel.zestU714 ||

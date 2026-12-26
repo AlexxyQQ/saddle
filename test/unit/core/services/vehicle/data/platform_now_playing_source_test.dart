@@ -73,4 +73,40 @@ void main() {
     expect(PlatformNowPlayingSource.parse(raw: {'title': '  '}), isNull);
     expect(PlatformNowPlayingSource.parse(raw: 'Hello'), isNull);
   });
+
+  test('reads album, progress, duration and clamped volume', () {
+    expect(
+      PlatformNowPlayingSource.parse(
+        raw: {
+          'title': 'Hello',
+          'artist': 'Adele',
+          'album': ' 25 ',
+          'playing': true,
+          'positionMs': 65000,
+          'durationMs': 295000,
+          'volumePercent': 140,
+        },
+      ),
+      const NowPlaying(
+        title: 'Hello',
+        artist: 'Adele',
+        album: '25',
+        playing: true,
+        position: Duration(seconds: 65),
+        total: Duration(seconds: 295),
+        volumePercent: 100,
+      ),
+    );
+    expect(
+      PlatformNowPlayingSource.parse(
+        raw: {
+          'title': 'Hello',
+          'positionMs': -5,
+          'durationMs': -1,
+          'volumePercent': -10,
+        },
+      ),
+      const NowPlaying(title: 'Hello', volumePercent: 0),
+    );
+  });
 }

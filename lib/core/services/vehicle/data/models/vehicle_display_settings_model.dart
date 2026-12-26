@@ -28,6 +28,8 @@ abstract class VehicleDisplaySettingsModel with _$VehicleDisplaySettingsModel {
     @Default(true) bool callButtons,
     @Default(false) bool rejectSms,
     @Default('') String rejectSmsText,
+    @Default(false) bool nativeMusic,
+    @Default(false) bool messageCounts,
   }) = _VehicleDisplaySettingsModel;
 
   factory VehicleDisplaySettingsModel.fromJson(Map<String, dynamic> json) =>
@@ -48,6 +50,8 @@ abstract class VehicleDisplaySettingsModel with _$VehicleDisplaySettingsModel {
     callButtons: settings.callButtons,
     rejectSms: settings.rejectSms,
     rejectSmsText: settings.rejectSmsText,
+    nativeMusic: settings.nativeMusic,
+    messageCounts: settings.messageCounts,
   );
 
   VehicleDisplaySettings toEntity() => VehicleDisplaySettings(
@@ -64,5 +68,7 @@ abstract class VehicleDisplaySettingsModel with _$VehicleDisplaySettingsModel {
     callButtons: callButtons,
     rejectSms: rejectSms,
     rejectSmsText: rejectSmsText,
+    nativeMusic: nativeMusic,
+    messageCounts: messageCounts,
   );
 }

@@ -25,16 +25,17 @@ class VehicleRideAssistTile extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (androidOnlyControls)
-              VehicleToggleRow(
-                id: 'vehicle_settings_turns_switch',
-                icon: Icons.turn_right_rounded,
-                title: LocaleKeys.features_vehicleSettings_turns.tr(),
-                subtitle: LocaleKeys.features_vehicleSettings_turnsHint.tr(),
-                value: state.showTurns,
-                onChanged: (value) =>
-                    bloc.add(VehicleSettingsTurnsToggled(value)),
-              ),
+            VehicleToggleRow(
+              id: 'vehicle_settings_turns_switch',
+              icon: Icons.turn_right_rounded,
+              title: LocaleKeys.features_vehicleSettings_turns.tr(),
+              subtitle: androidOnlyControls
+                  ? LocaleKeys.features_vehicleSettings_turnsHint.tr()
+                  : LocaleKeys.features_vehicleSettings_turnsHintIos.tr(),
+              value: state.showTurns,
+              onChanged: (value) =>
+                  bloc.add(VehicleSettingsTurnsToggled(value)),
+            ),
             VehicleToggleRow(
               id: 'vehicle_settings_caller_switch',
               icon: Icons.phone_in_talk_outlined,
@@ -46,6 +47,16 @@ class VehicleRideAssistTile extends StatelessWidget {
             ),
             ?VehicleSettingsSlots.maybeOf(context)?.callerSharing,
             if (androidOnlyControls) ...[
+              VehicleToggleRow(
+                id: 'vehicle_settings_message_counts_switch',
+                icon: Icons.mark_chat_unread_outlined,
+                title: LocaleKeys.features_vehicleSettings_messageCounts.tr(),
+                subtitle: LocaleKeys.features_vehicleSettings_messageCountsHint
+                    .tr(),
+                value: state.messageCounts,
+                onChanged: (value) =>
+                    bloc.add(VehicleSettingsMessageCountsToggled(value)),
+              ),
               VehicleToggleRow(
                 id: 'vehicle_settings_call_buttons_switch',
                 icon: Icons.touch_app_outlined,

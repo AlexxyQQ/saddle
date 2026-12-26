@@ -8,25 +8,31 @@ import 'package:saddle/core/error/app_exception.dart';
 import 'package:saddle/core/services/lifecycle/domain/enums/app_lifecycle_status.dart';
 import 'package:saddle/core/services/logger/data/app_logger.dart';
 import 'package:saddle/core/services/vehicle/data/helpers/frame_crypto.dart';
+import 'package:saddle/core/services/vehicle/data/helpers/music_frames.dart';
 import 'package:saddle/core/services/vehicle/data/helpers/smart_xonnect_protocol.dart';
+import 'package:saddle/core/services/vehicle/data/helpers/social_frames.dart';
 import 'package:saddle/core/services/vehicle/data/helpers/status_frames.dart';
 import 'package:saddle/core/services/vehicle/data/helpers/text_frames.dart';
 import 'package:saddle/core/services/vehicle/data/in_memory_ambient_conditions_store.dart';
 import 'package:saddle/core/services/vehicle/data/in_memory_call_activity.dart';
+import 'package:saddle/core/services/vehicle/data/in_memory_message_counts_store.dart';
 import 'package:saddle/core/services/vehicle/data/in_memory_navigation_activity.dart';
 import 'package:saddle/core/services/vehicle/data/in_memory_ride_activity_store.dart';
 import 'package:saddle/core/services/vehicle/data/reactive_ble_vehicle_link.dart';
 import 'package:saddle/core/services/vehicle/domain/entities/ambient_conditions.dart';
 import 'package:saddle/core/services/vehicle/domain/entities/garage.dart';
 import 'package:saddle/core/services/vehicle/domain/entities/garage_bike.dart';
+import 'package:saddle/core/services/vehicle/domain/entities/message_counts.dart';
 import 'package:saddle/core/services/vehicle/domain/entities/now_playing.dart';
 import 'package:saddle/core/services/vehicle/domain/entities/paired_vehicle.dart';
 import 'package:saddle/core/services/vehicle/domain/entities/phone_status.dart';
 import 'package:saddle/core/services/vehicle/domain/entities/ride_activity.dart';
+import 'package:saddle/core/services/vehicle/domain/entities/social_counts.dart';
 import 'package:saddle/core/services/vehicle/domain/entities/vehicle_display_settings.dart';
 import 'package:saddle/core/services/vehicle/domain/entities/vehicle_profile.dart';
 import 'package:saddle/core/services/vehicle/domain/entities/vehicle_telemetry.dart';
 import 'package:saddle/core/services/vehicle/domain/enums/display_pin.dart';
+import 'package:saddle/core/services/vehicle/domain/enums/music_playback.dart';
 import 'package:saddle/core/services/vehicle/domain/enums/ride_location_state.dart';
 import 'package:saddle/core/services/vehicle/domain/enums/vehicle_call_state.dart';
 import 'package:saddle/core/services/vehicle/domain/enums/vehicle_link_status.dart';
@@ -48,9 +54,14 @@ class MockService extends Mock implements Service {}
 class MockCharacteristic extends Mock implements Characteristic {}
 
 class FakePhone implements IPhoneStatusSource {
+  PhoneStatus value = const PhoneStatus(
+    batteryPercent: 85,
+    signalLevel: 3,
+    networkType: 4,
+  );
+
   @override
-  Future<PhoneStatus> read() async =>
-      const PhoneStatus(batteryPercent: 85, signalLevel: 3, networkType: 4);
+  Future<PhoneStatus> read() async => value;
 }
 
 class FakeDisplaySettings implements IVehicleDisplaySettingsStore {
@@ -132,6 +143,8 @@ void main() {
   late InMemoryNavigationActivity navigation;
   late InMemoryCallActivity calls;
   late FakeNowPlaying music;
+  late InMemoryMessageCountsStore messageCounts;
+  late FakePhone phone;
   late InMemoryRideActivityStore rideActivity;
   late MockBle ble;
   late MockService service;
@@ -234,15 +247,18 @@ void main() {
     calls = InMemoryCallActivity();
     rideActivity = InMemoryRideActivityStore();
     music = FakeNowPlaying();
+    messageCounts = InMemoryMessageCountsStore();
+    phone = FakePhone();
     lifecycle = FakeAppLifecycle();
     link = ReactiveBleVehicleLink(
       lifecycle: lifecycle,
       navigation: navigation,
       calls: calls,
       nowPlaying: music,
+      messageCounts: messageCounts,
       rideActivity: rideActivity,
       ble: ble,
-      phoneStatus: FakePhone(),
+      phoneStatus: phone,
       displaySettings: display,
       pairedStore: paired,
       ambient: ambient,
@@ -1285,6 +1301,121 @@ void main() {
     },
   );
 
+  group('cluster controls', () {
+    const apache = PairedVehicle(
+      address: '01',
+      name: 'TVS',
+      model: VehicleModel.apacheRr310,
+    );
+
+    List<List<int>> statusWrites() =>
+        writes.where((frame) => frame[1] == 0x4A).toList();
+
+    test('find me flags exactly ten status frames', () async {
+      await connectNow();
+      expect(await link.startFindMe(), isTrue);
+      await link.sendStatus(times: 14);
+      final flagged = statusWrites().where((frame) => frame[17] == 1);
+      expect(flagged, hasLength(StatusFrames.findMeFrameCount));
+      await link.sendStatus();
+      expect(statusWrites().last[17], 0);
+    });
+
+    test('find me is refused where the model has none', () async {
+      await connectNow(target: apache);
+      expect(await link.startFindMe(), isFalse);
+      await link.sendStatus(times: 3);
+      final plain = statusWrites().map(
+        (frame) =>
+            FrameCrypto.xor(frame: frame, key: VehicleModel.apacheRr310.txXor),
+      );
+      expect(plain.every((frame) => frame[17] == 0), isTrue);
+    });
+
+    test('find me needs a ready display', () async {
+      await expectLater(link.startFindMe(), throwsA(isA<BluetoothException>()));
+    });
+
+    test('pausing stops cyclic writes and resuming restarts them', () async {
+      display.value = const VehicleDisplaySettings(lineOne: 'Hello');
+      await connectNow();
+      await settle(interval * 2);
+      link.pauseCycle(maxPause: const Duration(seconds: 5));
+      await settle(interval);
+      final paused = writes.length;
+      await settle(interval * 6);
+      expect(writes, hasLength(paused));
+      expect(link.currentStatus, VehicleLinkStatus.connected);
+      link.resumeCycle();
+      await settle(interval * 3);
+      expect(writes.length, greaterThan(paused));
+      expect(writes.sublist(paused).any((frame) => frame[1] == 0x4C), isTrue);
+    });
+
+    test('a lost resume cannot stop the cycle for good', () async {
+      await connectNow();
+      link.pauseCycle(maxPause: interval * 2);
+      await settle(interval);
+      final paused = writes.length;
+      await settle(interval * 6);
+      expect(writes.length, greaterThan(paused));
+      expect(link.currentStatus, VehicleLinkStatus.connected);
+    });
+
+    test('a pause never counts as missed status frames', () async {
+      await connectNow();
+      link.pauseCycle(maxPause: const Duration(seconds: 5));
+      when(
+        () => writer.write(any(), withResponse: any(named: 'withResponse')),
+      ).thenAnswer((_) async => throw Exception('busy'));
+      await settle(interval * 8);
+      expect(link.currentStatus, VehicleLinkStatus.connected);
+    });
+
+    test(
+      'a deliberate disconnect says goodbye where the model has it',
+      () async {
+        await connectNow(target: apache);
+        await link.disconnect();
+        expect(
+          writes.last,
+          FrameCrypto.encode(
+            model: VehicleModel.apacheRr310,
+            frame: StatusFrames.disconnect(model: VehicleModel.apacheRr310),
+          ),
+        );
+      },
+    );
+
+    test('no goodbye frame on a model that has none', () async {
+      await connectNow();
+      await link.disconnect();
+      expect(
+        writes.any(
+          (frame) => listEquals(
+            frame,
+            StatusFrames.disconnect(model: VehicleModel.ntorqU812),
+          ),
+        ),
+        isFalse,
+      );
+    });
+
+    test('a goodbye that never answers does not hold the teardown', () async {
+      await connectNow(target: apache);
+      when(
+        () => writer.write(any(), withResponse: any(named: 'withResponse')),
+      ).thenAnswer((_) => Completer<void>().future);
+      final watch = Stopwatch()..start();
+      await link.disconnect();
+      expect(
+        watch.elapsed,
+        lessThan(ReactiveBleVehicleLink.goodbyeTimeout * 3),
+      );
+      expect(link.currentStatus, VehicleLinkStatus.disconnected);
+    });
+  });
+
   test('dispose stops the link and closes every stream', () async {
     final done = [
       link.status.isEmpty,
@@ -1302,5 +1433,200 @@ void main() {
     expect(current().hasListener, isFalse);
     expect(notifications.hasListener, isFalse);
     expect(adapter.hasListener, isFalse);
+  });
+
+  group('native music and message counts', () {
+    const jupiter = PairedVehicle(
+      address: '01',
+      name: 'TVS',
+      model: VehicleModel.jupiterU279,
+    );
+
+    test(
+      'native music sends title, artist and playback and yields line two when pinned',
+      () async {
+        display.value = const VehicleDisplaySettings(
+          lineTwo: 'Ride',
+          nativeMusic: true,
+        );
+        await connectNow(target: jupiter);
+        await settle();
+        writes.clear();
+        music.tracks.add(
+          const NowPlaying(
+            title: 'Hello',
+            artist: 'Adele',
+            playing: true,
+            volumePercent: 60,
+          ),
+        );
+        await settle();
+        expect(
+          writes,
+          containsAllInOrder([
+            equals(
+              MusicFrames.title(
+                model: VehicleModel.jupiterU279,
+                value: 'Hello',
+              ),
+            ),
+            equals(
+              MusicFrames.artist(
+                model: VehicleModel.jupiterU279,
+                value: 'Adele',
+              ),
+            ),
+            equals(
+              MusicFrames.playback(
+                model: VehicleModel.jupiterU279,
+                state: MusicPlayback.playing,
+                volumePercent: 60,
+              ),
+            ),
+          ]),
+        );
+        expect(
+          writes.any((f) => listEquals(f, TextFrames.lineTwo(value: 'Ride'))),
+          isFalse,
+        );
+
+        writes.clear();
+        display.value = const VehicleDisplaySettings(
+          pinnedDisplay: DisplayPin.clock,
+          nativeMusic: true,
+        );
+        await link.sendDisplayText();
+        expect(
+          writes.any(
+            (f) => listEquals(
+              f,
+              MusicFrames.artist(
+                model: VehicleModel.jupiterU279,
+                value: 'Adele',
+              ),
+            ),
+          ),
+          isFalse,
+        );
+        expect(
+          writes.any(
+            (f) => listEquals(f, TextFrames.lineTwo(value: '9 05 PM')),
+          ),
+          isTrue,
+        );
+      },
+    );
+
+    test(
+      'message counts gate social frames, whatsapp token and unread sms',
+      () async {
+        const social = SocialCounts(
+          whatsappMessages: 3,
+          whatsappChats: 2,
+          facebook: 1,
+          instagram: 4,
+        );
+        display.value = const VehicleDisplaySettings(lineOne: 'WA {whatsapp}');
+        phone.value = const PhoneStatus(
+          batteryPercent: 85,
+          signalLevel: 3,
+          networkType: 4,
+          unreadMessages: 5,
+        );
+        messageCounts.update(
+          counts: const MessageCounts(social: social, unreadSms: 5),
+        );
+        await connectNow(target: jupiter);
+        await settle();
+        expect(writes.any((f) => f[0] == 0x5B && f[1] == 0x9C), isFalse);
+        expect(
+          writes.any(
+            (f) => listEquals(
+              f,
+              TextFrames.lineOne(
+                value: 'WA 3',
+                model: VehicleModel.jupiterU279,
+              ),
+            ),
+          ),
+          isFalse,
+        );
+
+        writes.clear();
+        display.value = const VehicleDisplaySettings(
+          lineOne: 'WA {whatsapp}',
+          messageCounts: true,
+        );
+        await link.sendDisplayText();
+        expect(
+          writes.any(
+            (f) => listEquals(
+              f,
+              SocialFrames.encode(
+                model: VehicleModel.jupiterU279,
+                counts: social,
+              ),
+            ),
+          ),
+          isTrue,
+        );
+        expect(
+          writes.any(
+            (f) => listEquals(
+              f,
+              TextFrames.lineOne(
+                value: 'WA 3',
+                model: VehicleModel.jupiterU279,
+              ),
+            ),
+          ),
+          isTrue,
+        );
+
+        writes.clear();
+        display.value = const VehicleDisplaySettings(lineOne: 'WA {whatsapp}');
+        await link.sendDisplayText();
+        expect(
+          writes.any(
+            (f) => listEquals(
+              f,
+              SocialFrames.encode(
+                model: VehicleModel.jupiterU279,
+                counts: const SocialCounts(),
+              ),
+            ),
+          ),
+          isTrue,
+        );
+      },
+    );
+
+    test(
+      'unread sms in status frame follows the message counts toggle',
+      () async {
+        const raider = PairedVehicle(
+          address: '01',
+          name: 'TVS',
+          bleName: 'TVS12B01',
+          model: VehicleModel.raider,
+        );
+        phone.value = const PhoneStatus(
+          batteryPercent: 85,
+          signalLevel: 3,
+          networkType: 4,
+          unreadMessages: 7,
+        );
+        await connectNow(target: raider);
+        await settle();
+        writes.clear();
+        await link.sendStatus();
+        expect(writes.single[15], 0);
+
+        writes.clear();
+        display.value = const VehicleDisplaySettings(messageCounts: true);
+        await link.sendStatus();
+        expect(writes.single[15], 7);
+      },
+    );
   });
 }

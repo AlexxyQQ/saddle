@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Live Vehicle status screen (from a new dashboard card) showing capability-filtered speed, RPM, gear, ride mode, throttle, lean angle, health warnings and MIL code, tyre pressure and temperature (Apache 310s), trip counters, track session laps with deduplication and reset, and per-bike personal bests.
+- Opt-in crash alert on Android and iPhone: best-effort accelerometer + speed drop detection while riding, a 60-second countdown with "I am OK" and test mode, encrypted local emergency contacts (up to 5), Android SMS alerts with map links and per-contact status, iPhone prepared SMS composer, and manual Nepal emergency dial buttons (100, 102, 103).
+- In-app language picker in Settings (Phone language, English, Nepali) with complete Nepali translations.
+- Opt-in native cluster music screen (title, artist, album on RTR 310, playback state, progress and volume), Android opt-in unread SMS and social notification counts (WhatsApp, Messenger/Facebook, Instagram) plus `{whatsapp}` display token and SMS sender alerts, Find my vehicle, experimental cluster brightness controls (requiring explicit auto turn-signal cut-off selection), and improved iPhone ANCS caller-name handoff (`5A F1` once per connection on U577 and cyclic frame pause while ringing on supported clusters).
+- Protocol fixes from interoperability analysis: arrow ID schemes across Apache, Raider TFT/LCD, and SmartXonnect; AM/PM clock encoding; Apache navigation cancel frame on stop; engine/intake temperature offsets; Apache ride mode and Raider/U449 trip decoding; and best-effort disconnect frame.
+- Navigate inside Saddle on Android and iPhone: search a place or long-press the map, preview the distance and time, and follow turn-by-turn with off-route rerouting, even with the screen locked. The next turn shows on the scooter display, ahead of Google Maps turns, and stopping clears it. Places and routes are looked up online with Photon and Valhalla, which the app explains the first time. The turn-by-turn setting now also shows on iPhone.
 - Developers: `scripts/build_unsigned_ipa.sh` builds the unsigned iPhone app file on a Mac, without an Apple account or Codemagic.
 - iPhone: a new "Caller names from iPhone" setting lets scooters that support Apple's notification service show who is calling. It is off until you turn it on.
 - Ride maps show again instead of an "API key required" picture. They need no key, follow the light and dark theme, and fall back to OpenStreetMap when the main map cannot be loaded. The route is always drawn.

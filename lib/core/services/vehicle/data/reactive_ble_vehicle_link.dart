@@ -14,9 +14,11 @@ import '../domain/call_activity.dart';
 import '../domain/display_template.dart';
 import '../domain/entities/fuel_anchor.dart';
 import '../domain/entities/garage.dart';
+import '../domain/entities/message_counts.dart';
 import '../domain/entities/now_playing.dart';
 import '../domain/entities/paired_vehicle.dart';
 import '../domain/entities/phone_status.dart';
+import '../domain/entities/social_counts.dart';
 import '../domain/entities/vehicle_display_settings.dart';
 import '../domain/entities/vehicle_profile.dart';
 import '../domain/entities/vehicle_telemetry.dart';
@@ -25,6 +27,7 @@ import '../domain/enums/vehicle_family.dart';
 import '../domain/enums/vehicle_link_status.dart';
 import '../domain/enums/vehicle_model.dart';
 import '../domain/garage_store.dart';
+import '../domain/message_counts_store.dart';
 import '../domain/navigation_activity.dart';
 import '../domain/now_playing_source.dart';
 import '../domain/paired_vehicle_store.dart';
@@ -33,6 +36,7 @@ import '../domain/range_estimator.dart';
 import '../domain/ride_activity_store.dart';
 import '../domain/ride_marker.dart';
 import '../domain/ride_range_estimator.dart';
+import '../domain/text_hold.dart';
 import '../domain/vehicle_display_settings_store.dart';
 import '../domain/vehicle_link.dart';
 import '../domain/vehicle_ready_task.dart';
@@ -41,14 +45,17 @@ import 'helpers/display_template_values.dart';
 import 'helpers/frame_builder.dart';
 import 'helpers/frame_crypto.dart';
 import 'helpers/music_line.dart';
+import 'helpers/music_screen_rules.dart';
+import 'helpers/native_music_sync.dart';
 import 'helpers/pinned_display_text.dart';
 import 'helpers/smart_xonnect_protocol.dart';
+import 'helpers/social_frames.dart';
 import 'helpers/status_frames.dart';
 import 'helpers/telemetry_frames.dart';
 import 'helpers/text_frames.dart';
 
 @LazySingleton(as: IVehicleLink)
-class ReactiveBleVehicleLink implements IVehicleLink {
+class ReactiveBleVehicleLink implements IVehicleLink, ITextHold {
   ReactiveBleVehicleLink({
     required FlutterReactiveBle ble,
     required IPhoneStatusSource phoneStatus,
@@ -59,6 +66,7 @@ class ReactiveBleVehicleLink implements IVehicleLink {
     required INavigationActivity navigation,
     required ICallActivity calls,
     required INowPlayingSource nowPlaying,
+    required IMessageCountsStore messageCounts,
     required IRideActivityStore rideActivity,
     required IAppLifecycle lifecycle,
     @ignoreParam Duration setupTimeout = defaultSetupTimeout,
@@ -77,6 +85,7 @@ class ReactiveBleVehicleLink implements IVehicleLink {
        _navigation = navigation,
        _calls = calls,
        _nowPlaying = nowPlaying,
+       _messageCounts = messageCounts,
        _rideActivity = rideActivity,
        _lifecycle = lifecycle,
        _setupTimeout = setupTimeout,
@@ -95,6 +104,7 @@ class ReactiveBleVehicleLink implements IVehicleLink {
   static const Duration iosWriteTimeout = Duration(seconds: 5);
   static const Duration closeTimeout = Duration(seconds: 2);
   static const int maxStatusFailures = 3;
+  static const Duration goodbyeTimeout = Duration(milliseconds: 400);
   static const String logName = 'VehicleLink';
 
   final FlutterReactiveBle _ble;
@@ -106,6 +116,7 @@ class ReactiveBleVehicleLink implements IVehicleLink {
   final INavigationActivity _navigation;
   final ICallActivity _calls;
   final INowPlayingSource _nowPlaying;
+  final IMessageCountsStore _messageCounts;
   final IRideActivityStore _rideActivity;
   final IAppLifecycle _lifecycle;
   final Duration _setupTimeout;
@@ -123,6 +134,7 @@ class ReactiveBleVehicleLink implements IVehicleLink {
   final _readyTasks = <IVehicleReadyTask>[];
   final _lock = AsyncLock();
   final _rideRange = RideRangeEstimator();
+  final _musicSync = NativeMusicSync();
 
   VehicleLinkStatus _status = VehicleLinkStatus.disconnected;
   PairedVehicle? _wanted;
@@ -133,8 +145,11 @@ class ReactiveBleVehicleLink implements IVehicleLink {
   PhoneStatus _phone = const PhoneStatus();
   String? _sentLineOne;
   String? _sentLineTwo;
+  SocialCounts? _sentSocial;
   DateTime? _textHeldUntil;
   NowPlaying? _track;
+  NowPlaying? _media;
+  DateTime? _mediaAt;
   int _musicPage = 0;
   Characteristic? _writer;
   int _session = 0;
@@ -151,9 +166,13 @@ class ReactiveBleVehicleLink implements IVehicleLink {
   StreamSubscription<ConnectionStateUpdate>? _connection;
   StreamSubscription<List<int>>? _notifications;
   StreamSubscription<NowPlaying?>? _music;
+  StreamSubscription<MessageCounts>? _messages;
   StreamSubscription<AppLifecycleStatus>? _lifecycleChanges;
   Timer? _watchdog;
   Timer? _cyclic;
+  Timer? _pauseGuard;
+  bool _paused = false;
+  int _findMeLeft = 0;
   Timer? _redial;
   Completer<void>? _firstAttempt;
   Future<void>? _closing;
@@ -262,6 +281,7 @@ class ReactiveBleVehicleLink implements IVehicleLink {
         name: logName,
       ),
     );
+    _messages = _messageCounts.changes.listen(_onMessageCounts);
     _dial(session: session);
     await first.future;
   }
@@ -299,19 +319,98 @@ class ReactiveBleVehicleLink implements IVehicleLink {
     _adapter = null;
     final music = _music?.cancel();
     _music = null;
+    final messages = _messages?.cancel();
+    _messages = null;
     _track = null;
+    _media = null;
+    _sentSocial = null;
+    _musicSync.reset();
     final lifecycle = _lifecycleChanges?.cancel();
     _lifecycleChanges = null;
+    await _sendGoodbye();
     await Future.wait([
       _ignoreErrors(lifecycle),
       _ignoreErrors(adapter),
       _ignoreErrors(music),
+      _ignoreErrors(messages),
       _closeAttempt(),
     ]);
     if (session != _session) {
       return;
     }
     _publish(value: VehicleLinkStatus.disconnected);
+  }
+
+  @override
+  Future<bool> startFindMe() async {
+    if (_writer == null) {
+      throw const BluetoothException(
+        reason: BluetoothFailureReason.connectionFailed,
+      );
+    }
+    if (!_model.capabilities.findMe) {
+      return false;
+    }
+    _findMeLeft = StatusFrames.findMeFrameCount;
+    await sendStatus();
+    return true;
+  }
+
+  @override
+  void pauseCycle({required Duration maxPause}) {
+    _paused = true;
+    _pauseGuard?.cancel();
+    _pauseGuard = Timer(maxPause, resumeCycle);
+  }
+
+  @override
+  void resumeCycle() {
+    _pauseGuard?.cancel();
+    _pauseGuard = null;
+    if (!_paused) {
+      return;
+    }
+    _paused = false;
+    _sentLineOne = null;
+    _sentLineTwo = null;
+    if (_writer != null) {
+      unawaited(_resumeText());
+    }
+  }
+
+  Future<void> _resumeText() async {
+    try {
+      await _sendDisplayText(force: true, rider: true);
+    } on Object catch (error, stack) {
+      AppLogger.warning(
+        'Display text resume failed',
+        error: error,
+        stackTrace: stack,
+        name: logName,
+      );
+    }
+  }
+
+  Future<void> _sendGoodbye() async {
+    final writer = _writer;
+    if (writer == null || !_model.capabilities.disconnectFrame) {
+      return;
+    }
+    _cyclic?.cancel();
+    _cyclic = null;
+    final channel = _channel;
+    try {
+      await _lock
+          .synchronized(
+            () => _writeReady(
+              channel: channel,
+              frame: StatusFrames.disconnect(model: _model),
+            ),
+          )
+          .timeout(goodbyeTimeout);
+    } on Object catch (error) {
+      AppLogger.debug('Disconnect frame not sent: $error', name: logName);
+    }
   }
 
   @override
@@ -420,6 +519,9 @@ class ReactiveBleVehicleLink implements IVehicleLink {
       rethrow;
     }
   }
+
+  @override
+  bool get held => _textHeld;
 
   bool get _textHeld {
     final until = _textHeldUntil;
@@ -626,6 +728,8 @@ class ReactiveBleVehicleLink implements IVehicleLink {
       _channel++;
       _sentLineOne = null;
       _sentLineTwo = null;
+      _sentSocial = null;
+      _musicSync.reset();
       _watchdog?.cancel();
       _watchdog = null;
       _failures = 0;
@@ -655,7 +759,7 @@ class ReactiveBleVehicleLink implements IVehicleLink {
     var writing = false;
     var missed = 0;
     _cyclic = Timer.periodic(_interval, (_) async {
-      if (writing || !current()) {
+      if (writing || _paused || !current()) {
         return;
       }
       writing = true;
@@ -717,11 +821,23 @@ class ReactiveBleVehicleLink implements IVehicleLink {
 
   void _onTrack(NowPlaying? next) {
     final track = next != null && next.shown ? next : null;
-    if (track == _track) {
+    final media = next != null && next.title.trim().isNotEmpty ? next : null;
+    if (track == _track && media == _media) {
       return;
     }
+    final textChanged = !(track?.sameText(other: _track) ?? _track == null);
     _track = track;
-    _musicPage = 0;
+    _media = media;
+    _mediaAt = _clock();
+    if (textChanged) {
+      _musicPage = 0;
+    }
+    if (_writer != null) {
+      unawaited(_refreshText());
+    }
+  }
+
+  void _onMessageCounts(MessageCounts counts) {
     if (_writer != null) {
       unawaited(_refreshText());
     }
@@ -869,20 +985,27 @@ class ReactiveBleVehicleLink implements IVehicleLink {
   }
 
   Future<List<int>> _statusFrame() async {
-    _phone = await _phoneStatus.read();
+    final settings = _settings();
+    final read = await _phoneStatus.read();
+    _phone = settings.messageCounts ? read : read.copyWith(unreadMessages: 0);
+    final findMe = _findMeLeft > 0;
+    if (findMe) {
+      _findMeLeft--;
+    }
     return StatusFrames.encode(
       model: _model,
       phone: _phone,
       now: _clock(),
-      overspeedKmh: _settings().overspeedKmh,
+      overspeedKmh: settings.overspeedKmh,
       temperatureC: _ambient.current.temperatureC ?? 0,
+      findMe: findMe,
     );
   }
 
   Future<void> _sendDisplayText({required bool force, required bool rider}) {
     final channel = _channel;
     return _lock.synchronized(() async {
-      if (channel != _channel) {
+      if (channel != _channel || _paused) {
         return;
       }
       await _writeDisplayText(channel: channel, force: force, rider: rider);
@@ -901,11 +1024,32 @@ class ReactiveBleVehicleLink implements IVehicleLink {
         frame: TextFrames.riderName(name: settings.riderName),
       );
     }
-    if (_navigation.active || _calls.onScreen || _textHeld) {
+    if (_navigation.active || _calls.onScreen) {
       _sentLineOne = null;
       _sentLineTwo = null;
+      _musicSync.reset();
       return;
     }
+    await _writeSocial(
+      channel: channel,
+      enabled: settings.messageCounts,
+      force: force,
+    );
+    if (_textHeld) {
+      _sentLineOne = null;
+      _sentLineTwo = null;
+      _musicSync.reset();
+      return;
+    }
+    final nativeMusic =
+        settings.nativeMusic && _model.capabilities.musicLayout.supported;
+    final artistOwnsLineTwo =
+        nativeMusic &&
+        (_media?.playing ?? false) &&
+        MusicScreenRules.artistOwnsLineTwo(
+          model: _model,
+          pin: settings.pinnedDisplay,
+        );
     final range = RangeEstimator.estimate(
       telemetry: _aggregate,
       model: _model,
@@ -920,6 +1064,9 @@ class ReactiveBleVehicleLink implements IVehicleLink {
       ambient: _ambient.current,
       range: range,
       track: _track,
+      social: settings.messageCounts
+          ? _messageCounts.current.social
+          : const SocialCounts(),
     );
     String? render(String template) => template.trim().isEmpty
         ? null
@@ -928,19 +1075,21 @@ class ReactiveBleVehicleLink implements IVehicleLink {
           );
     final track = _track;
     final pin = settings.pinnedDisplay;
-    final lineOne = track == null || pin == DisplayPin.music
+    final lineOne = track == null || pin == DisplayPin.music || nativeMusic
         ? render(settings.lineOne)
         : MusicLine.page(
             track: track,
             width: TextFrames.lineOneWidth(model: _model),
             index: _musicPage,
           );
-    final pinned = PinnedDisplayText.of(
-      pin: pin,
-      values: values,
-      track: track,
-      page: _musicPage,
-    );
+    final pinned = nativeMusic && pin == DisplayPin.music
+        ? null
+        : PinnedDisplayText.of(
+            pin: pin,
+            values: values,
+            track: track,
+            page: _musicPage,
+          );
     final lineTwo =
         pinned ??
         DisplayTemplateValues.rangeText(range: range) ??
@@ -955,6 +1104,17 @@ class ReactiveBleVehicleLink implements IVehicleLink {
       _sentLineOne = lineOne;
     }
     if (_navigation.active || _calls.onScreen || _textHeld) {
+      _sentLineTwo = null;
+      _musicSync.reset();
+      return;
+    }
+    await _writeMusic(
+      channel: channel,
+      nativeMusic: nativeMusic,
+      artist: artistOwnsLineTwo,
+      force: force,
+    );
+    if (artistOwnsLineTwo) {
       _sentLineTwo = null;
       return;
     }
@@ -971,6 +1131,54 @@ class ReactiveBleVehicleLink implements IVehicleLink {
         frame: TextFrames.lineTwo(value: nextTwo ?? ''),
       );
       _sentLineTwo = nextTwo;
+    }
+  }
+
+  Future<void> _writeSocial({
+    required int channel,
+    required bool enabled,
+    required bool force,
+  }) async {
+    if (!_model.capabilities.socialFrame) {
+      _sentSocial = null;
+      return;
+    }
+    final SocialCounts next;
+    if (enabled) {
+      next = _messageCounts.current.social;
+    } else if (_sentSocial != null) {
+      next = const SocialCounts();
+    } else {
+      return;
+    }
+    if (!force && next == _sentSocial) {
+      return;
+    }
+    final frame = SocialFrames.encode(model: _model, counts: next);
+    if (frame == null) {
+      return;
+    }
+    await _writeReady(channel: channel, frame: frame);
+    _sentSocial = enabled ? next : null;
+  }
+
+  Future<void> _writeMusic({
+    required int channel,
+    required bool nativeMusic,
+    required bool artist,
+    required bool force,
+  }) async {
+    final media = _media;
+    final frames = _musicSync.frames(
+      model: _model,
+      media: nativeMusic ? media : null,
+      observedAt: _mediaAt ?? _clock(),
+      now: _clock(),
+      artist: artist,
+      force: force,
+    );
+    for (final frame in frames) {
+      await _writeReady(channel: channel, frame: frame);
     }
   }
 
@@ -1068,6 +1276,12 @@ class ReactiveBleVehicleLink implements IVehicleLink {
     _watchdog = null;
     _cyclic?.cancel();
     _cyclic = null;
+    _pauseGuard?.cancel();
+    _pauseGuard = null;
+    _paused = false;
+    _findMeLeft = 0;
+    _sentSocial = null;
+    _musicSync.reset();
     final notifications = _notifications?.cancel();
     final connection = _connection?.cancel();
     _notifications = null;

@@ -19,11 +19,28 @@ abstract final class NavigationFrames {
   static List<List<int>> encode({
     required VehicleModel model,
     required NavStep step,
+    int? vehicleModelCode,
   }) => switch (model.family.navLayout) {
-    VehicleNavLayout.smartXonnect => _smartXonnect(model: model, step: step),
-    VehicleNavLayout.apache => _apache(model: model, step: step),
-    VehicleNavLayout.ronin => _ronin(model: model, step: step),
-    VehicleNavLayout.standard => _standard(model: model, step: step),
+    VehicleNavLayout.smartXonnect => _smartXonnect(
+      model: model,
+      step: step,
+      modelCode: vehicleModelCode,
+    ),
+    VehicleNavLayout.apache => _apache(
+      model: model,
+      step: step,
+      modelCode: vehicleModelCode,
+    ),
+    VehicleNavLayout.ronin => _ronin(
+      model: model,
+      step: step,
+      modelCode: vehicleModelCode,
+    ),
+    VehicleNavLayout.standard => _standard(
+      model: model,
+      step: step,
+      modelCode: vehicleModelCode,
+    ),
   };
 
   static int smartXonnectDistance({required int meters}) =>
@@ -39,6 +56,7 @@ abstract final class NavigationFrames {
   static List<List<int>> _standard({
     required VehicleModel model,
     required NavStep step,
+    required int? modelCode,
   }) {
     final dist = step.distanceToTurnM >= 0xFFFF
         ? 0xFFFF
@@ -49,7 +67,7 @@ abstract final class NavigationFrames {
       _control(
         payload: [
           ..._head(dist: dist, step: step),
-          model.pictogram(maneuver: step.maneuver),
+          model.pictogram(maneuver: step.maneuver, vehicleModelCode: modelCode),
           1,
           if (navOff) 0xFF else 0,
         ],
@@ -60,6 +78,7 @@ abstract final class NavigationFrames {
   static List<List<int>> _smartXonnect({
     required VehicleModel model,
     required NavStep step,
+    required int? modelCode,
   }) {
     final done = step.stopped;
     if (done && step.maneuver != Maneuver.destination) {
@@ -70,8 +89,14 @@ abstract final class NavigationFrames {
         ? math.max(step.distanceLeftM, 50)
         : toTurn;
     final d = done ? 0 : smartXonnectDistance(meters: shown);
-    final straight = model.pictogram(maneuver: Maneuver.straight);
-    var code = model.pictogram(maneuver: step.maneuver);
+    final straight = model.pictogram(
+      maneuver: Maneuver.straight,
+      vehicleModelCode: modelCode,
+    );
+    var code = model.pictogram(
+      maneuver: step.maneuver,
+      vehicleModelCode: modelCode,
+    );
     var text = step.maneuver.directionText;
     final lines = text.length > FrameBuilder.textMax ? 2 : 1;
     final int stage;
@@ -106,15 +131,19 @@ abstract final class NavigationFrames {
   static List<List<int>> _apache({
     required VehicleModel model,
     required NavStep step,
+    required int? modelCode,
   }) {
     final done = step.stopped || step.distanceLeftM <= 20;
     if (step.stopped && step.maneuver != Maneuver.destination) {
-      return const [];
+      return model.isOldStackApache ? const [] : [_control(payload: const [])];
     }
     final clamped = step.distanceToTurnM.clamp(0, 0xFFFF);
     final d = clamped == 0 ? 1 : clamped;
     var text = step.maneuver.directionText;
-    var arrow = model.pictogram(maneuver: step.maneuver);
+    var arrow = model.pictogram(
+      maneuver: step.maneuver,
+      vehicleModelCode: modelCode,
+    );
     final int prefix;
     if (done) {
       text = arrived;
@@ -147,6 +176,7 @@ abstract final class NavigationFrames {
   static List<List<int>> _ronin({
     required VehicleModel model,
     required NavStep step,
+    required int? modelCode,
   }) {
     if (step.stopped && step.maneuver != Maneuver.destination) {
       return const [];
@@ -155,7 +185,10 @@ abstract final class NavigationFrames {
         ? 0
         : (math.max(0, step.distanceToTurnM) / 50).round() * 50;
     var text = step.maneuver.directionText;
-    var code = model.pictogram(maneuver: step.maneuver);
+    var code = model.pictogram(
+      maneuver: step.maneuver,
+      vehicleModelCode: modelCode,
+    );
     final int stage;
     if (step.stopped) {
       text = arrived;

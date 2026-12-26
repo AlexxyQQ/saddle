@@ -4,6 +4,7 @@ import 'package:injectable/injectable.dart';
 
 import '../domain/call_activity.dart';
 import '../domain/entities/phone_status.dart';
+import '../domain/message_counts_store.dart';
 import '../domain/phone_status_source.dart';
 import 'helpers/status_frames.dart';
 
@@ -11,18 +12,23 @@ import 'helpers/status_frames.dart';
 class PlatformPhoneStatusSource implements IPhoneStatusSource {
   PlatformPhoneStatusSource({
     required ICallActivity calls,
+    required IMessageCountsStore messages,
     @ignoreParam MethodChannel channel = const MethodChannel(channelName),
   }) : _calls = calls,
+       _messages = messages,
        _channel = channel;
 
   static const String channelName = 'saddle/phone';
 
   final ICallActivity _calls;
+  final IMessageCountsStore _messages;
   final MethodChannel _channel;
 
   @override
-  Future<PhoneStatus> read() async =>
-      (await _platform()).copyWith(callState: _calls.state);
+  Future<PhoneStatus> read() async => (await _platform()).copyWith(
+    callState: _calls.state,
+    unreadMessages: _messages.current.unreadSms.clamp(0, 255),
+  );
 
   Future<PhoneStatus> _platform() async {
     if (kIsWeb ||

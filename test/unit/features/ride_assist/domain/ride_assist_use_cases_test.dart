@@ -6,6 +6,7 @@ import 'package:saddle/core/services/vehicle/domain/enums/maneuver.dart';
 import 'package:saddle/features/ride_assist/domain/enums/caller_sharing_status.dart';
 import 'package:saddle/features/ride_assist/domain/services/call_session.dart';
 import 'package:saddle/features/ride_assist/domain/services/caller_sharing.dart';
+import 'package:saddle/features/ride_assist/domain/services/message_session.dart';
 import 'package:saddle/features/ride_assist/domain/services/navigation_session.dart';
 import 'package:saddle/features/ride_assist/domain/usecases/set_caller_sharing_use_case.dart';
 import 'package:saddle/features/ride_assist/domain/usecases/start_ride_assist_use_case.dart';
@@ -18,19 +19,24 @@ class _MockCalls extends Mock implements ICallSession {}
 
 class _MockSharing extends Mock implements ICallerSharing {}
 
+class _MockMessages extends Mock implements IMessageSession {}
+
 void main() {
   test('start runs every session', () {
     final navigation = _MockNavigation();
     final calls = _MockCalls();
     final sharing = _MockSharing();
+    final messages = _MockMessages();
     StartRideAssistUseCase(
       navigation: navigation,
       calls: calls,
       sharing: sharing,
+      messages: messages,
     )();
     verify(navigation.start).called(1);
     verify(calls.start).called(1);
     verify(sharing.start).called(1);
+    verify(messages.start).called(1);
   });
 
   test('caller sharing is watched and set through the service', () async {

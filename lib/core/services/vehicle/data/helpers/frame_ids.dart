@@ -14,11 +14,14 @@ abstract final class FrameIds {
   static const int social = 0x9C;
   static const int weather = 0x5D;
   static const int location = 0x5C;
+  static const int album = 0x61;
   static const int song = 0x62;
   static const int artist = 0x63;
   static const int artistRaider = 0x65;
   static const int playState = 0x60;
   static const int sms = 0x53;
+  static const int clusterControl = 0xF1;
+  static const int tyrePressure = 0x5F;
 
   static const int speedometer1 = 0x10;
   static const int speedometer2 = 0x11;

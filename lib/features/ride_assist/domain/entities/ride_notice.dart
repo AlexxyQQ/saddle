@@ -1,5 +1,6 @@
 import 'package:freezed_annotation/freezed_annotation.dart';
 
+import '../../../../core/services/vehicle/domain/entities/message_counts.dart';
 import '../../../../core/services/vehicle/domain/entities/nav_step.dart';
 
 part 'ride_notice.freezed.dart';
@@ -33,4 +34,10 @@ sealed class RideNotice with _$RideNotice {
   }) = RidePhoneOffhookNotice;
 
   const factory RideNotice.phoneIdle() = RidePhoneIdleNotice;
+
+  const factory RideNotice.messageCounts({required MessageCounts counts}) =
+      RideMessageCountsNotice;
+
+  const factory RideNotice.smsReceived({required String sender}) =
+      RideSmsReceivedNotice;
 }

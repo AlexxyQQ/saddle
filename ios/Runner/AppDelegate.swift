@@ -1,8 +1,11 @@
+import AVFoundation
 import CallKit
 import CoreBluetooth
+import CoreMotion
 import CoreTelephony
 import Flutter
 import MediaPlayer
+import MessageUI
 import UIKit
 import UserNotifications
 
@@ -17,6 +20,7 @@ import UserNotifications
   private let notificationSharing = NotificationSharingCentral()
   private let calls = PhoneCallMonitor()
   private let nowPlaying = NowPlayingMonitor()
+  private let crashAlert = CrashAlertChannel()
   private lazy var phone = PhoneStatusChannel(calls: calls)
 
   override func application(
@@ -41,6 +45,9 @@ import UserNotifications
     }
     if let registrar = engine.registrar(forPlugin: "SaddleNowPlaying") {
       nowPlaying.register(with: registrar.messenger())
+    }
+    if let registrar = engine.registrar(forPlugin: "SaddleCrashAlert") {
+      crashAlert.register(with: registrar.messenger())
     }
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
@@ -307,10 +314,27 @@ final class NowPlayingMonitor: NSObject, FlutterStreamHandler {
     case .playing, .seekingForward, .seekingBackward: playing = true
     default: playing = false
     }
+    let durationMs =
+      item.playbackDuration.isFinite && item.playbackDuration > 0
+      ? Int((item.playbackDuration * 1000).rounded())
+      : 0
+    let position = player.currentPlaybackTime
+    let positionMs =
+      position.isFinite && position > 0
+      ? Int((position * 1000).rounded())
+      : 0
+    let volumePercent = min(
+      max(Int((AVAudioSession.sharedInstance().outputVolume * 100).rounded()), 0),
+      100
+    )
     send([
       "title": title,
       "artist": item.artist ?? item.albumArtist ?? "",
+      "album": item.albumTitle ?? "",
       "playing": playing,
+      "positionMs": positionMs,
+      "durationMs": durationMs,
+      "volumePercent": volumePercent,
     ])
   }
 
@@ -653,5 +677,213 @@ final class NotificationSharingCentral: NSObject, CBCentralManagerDelegate {
     if self.peripheral === peripheral {
       self.peripheral = nil
     }
+  }
+}
+
+/// `saddle/crash_alert`. Dart decides when a crash happened; this samples the accelerometer
+/// at 100 Hz while Dart asks it to, reports only impact bursts and a once-a-second motion
+/// reading, posts the countdown notifications, and opens the prepared message. iOS cannot
+/// send a text without the rider tapping send, and CMMotionManager's raw accelerometer needs
+/// no motion permission, so nothing is added to Info.plist.
+final class CrashAlertChannel: NSObject, FlutterStreamHandler, MFMessageComposeViewControllerDelegate {
+  static let channelName = "saddle/crash_alert"
+  static let eventsName = "saddle/crash_alert/events"
+  private static let alertId = "saddle.crash_alert"
+  private static let endId = "saddle.crash_alert.end"
+  private static let candidateG = 3.0
+  private static let burstSeconds = 0.3
+  private static let minGapSeconds = 1.0
+  private static let motionSeconds = 1.0
+
+  private let motion = CMMotionManager()
+  private let queue: OperationQueue = {
+    let queue = OperationQueue()
+    queue.name = "saddle.crash_alert.sensor"
+    queue.maxConcurrentOperationCount = 1
+    return queue
+  }()
+  private var sink: FlutterEventSink?
+  private var windowStart = 0.0
+  private var count = 0.0
+  private var sum = 0.0
+  private var sumSquares = 0.0
+  private var burstStart = 0.0
+  private var burstPeak = 0.0
+  private var lastImpact = 0.0
+
+  func register(with messenger: FlutterBinaryMessenger) {
+    FlutterMethodChannel(name: Self.channelName, binaryMessenger: messenger)
+      .setMethodCallHandler { [weak self] call, result in
+        guard let self else { return }
+        let arguments = call.arguments as? [String: Any] ?? [:]
+        switch call.method {
+        case "setSampling": result(self.setSampling(arguments["on"] as? Bool ?? false))
+        case "showAlert":
+          self.show(arguments)
+          result(true)
+        case "clearAlert":
+          self.clear()
+          result(true)
+        case "takeOkPressed": result(false)
+        case "composeSms": self.compose(arguments, result: result)
+        default: result(FlutterMethodNotImplemented)
+        }
+      }
+    FlutterEventChannel(name: Self.eventsName, binaryMessenger: messenger).setStreamHandler(self)
+  }
+
+  func onListen(withArguments arguments: Any?, eventSink events: @escaping FlutterEventSink)
+    -> FlutterError?
+  {
+    sink = events
+    return nil
+  }
+
+  func onCancel(withArguments arguments: Any?) -> FlutterError? {
+    sink = nil
+    return nil
+  }
+
+  private func setSampling(_ on: Bool) -> Bool {
+    guard on else {
+      motion.stopAccelerometerUpdates()
+      return false
+    }
+    guard motion.isAccelerometerAvailable else { return false }
+    if motion.isAccelerometerActive { return true }
+    resetWindow(Date().timeIntervalSince1970)
+    burstStart = 0
+    motion.accelerometerUpdateInterval = 0.01
+    motion.startAccelerometerUpdates(to: queue) { [weak self] data, _ in
+      guard let self, let data else { return }
+      self.sample(data.acceleration)
+    }
+    return true
+  }
+
+  private func sample(_ a: CMAcceleration) {
+    let g = (a.x * a.x + a.y * a.y + a.z * a.z).squareRoot()
+    let now = Date().timeIntervalSince1970
+    count += 1
+    sum += g
+    sumSquares += g * g
+    if now - windowStart >= Self.motionSeconds {
+      let mean = sum / count
+      emit([
+        "type": "motion", "atMs": Int(now * 1000),
+        "deviationG": max(0, sumSquares / count - mean * mean).squareRoot(),
+      ])
+      resetWindow(now)
+    }
+    if g >= Self.candidateG {
+      if burstStart == 0 {
+        burstStart = now
+        burstPeak = g
+      } else {
+        burstPeak = max(burstPeak, g)
+      }
+    }
+    if burstStart != 0, now - burstStart >= Self.burstSeconds {
+      if now - lastImpact >= Self.minGapSeconds {
+        emit(["type": "impact", "atMs": Int(burstStart * 1000), "peakG": burstPeak])
+        lastImpact = now
+      }
+      burstStart = 0
+      burstPeak = 0
+    }
+  }
+
+  private func resetWindow(_ now: Double) {
+    windowStart = now
+    count = 0
+    sum = 0
+    sumSquares = 0
+  }
+
+  private func emit(_ event: [String: Any]) {
+    DispatchQueue.main.async { [weak self] in self?.sink?(event) }
+  }
+
+  private func show(_ arguments: [String: Any]) {
+    let center = UNUserNotificationCenter.current()
+    let deadline = (arguments["deadlineMs"] as? NSNumber)?.doubleValue ?? 0
+    let isTest = arguments["isTest"] as? Bool ?? false
+    let wait = max(1, deadline / 1000 - Date().timeIntervalSince1970)
+    center.removePendingNotificationRequests(withIdentifiers: [Self.alertId, Self.endId])
+    post(
+      id: Self.alertId, title: arguments["title"] as? String ?? "",
+      body: arguments["body"] as? String ?? "", after: 1)
+    if !isTest {
+      post(
+        id: Self.endId, title: arguments["title"] as? String ?? "",
+        body: arguments["endBody"] as? String ?? "", after: wait)
+    }
+  }
+
+  private func post(id: String, title: String, body: String, after seconds: Double) {
+    let content = UNMutableNotificationContent()
+    content.title = title
+    content.body = body
+    content.sound = .default
+    UNUserNotificationCenter.current().add(
+      UNNotificationRequest(
+        identifier: id, content: content,
+        trigger: UNTimeIntervalNotificationTrigger(timeInterval: seconds, repeats: false)))
+  }
+
+  private func clear() {
+    let center = UNUserNotificationCenter.current()
+    center.removePendingNotificationRequests(withIdentifiers: [Self.alertId, Self.endId])
+    center.removeDeliveredNotifications(withIdentifiers: [Self.alertId, Self.endId])
+  }
+
+  private func compose(_ arguments: [String: Any], result: @escaping FlutterResult) {
+    guard UIApplication.shared.applicationState == .active else {
+      result(false)
+      return
+    }
+    let numbers = arguments["numbers"] as? [String] ?? []
+    let body = arguments["text"] as? String ?? ""
+    if MFMessageComposeViewController.canSendText(),
+      let top = Self.topController(),
+      !(top is MFMessageComposeViewController)
+    {
+      let controller = MFMessageComposeViewController()
+      controller.recipients = numbers
+      controller.body = body
+      controller.messageComposeDelegate = self
+      top.present(controller, animated: true)
+      result(true)
+      return
+    }
+    var components = URLComponents()
+    components.scheme = "sms"
+    if !numbers.isEmpty {
+      components.path = "/open"
+      components.queryItems = [
+        URLQueryItem(name: "addresses", value: numbers.joined(separator: ",")),
+        URLQueryItem(name: "body", value: body),
+      ]
+    }
+    guard let url = components.url, UIApplication.shared.canOpenURL(url) else {
+      result(false)
+      return
+    }
+    UIApplication.shared.open(url) { opened in result(opened) }
+  }
+
+  func messageComposeViewController(
+    _ controller: MFMessageComposeViewController,
+    didFinishWith result: MessageComposeResult
+  ) {
+    controller.dismiss(animated: true)
+  }
+
+  private static func topController() -> UIViewController? {
+    var top = UIApplication.shared.connectedScenes
+      .compactMap { ($0 as? UIWindowScene)?.keyWindow }
+      .first?.rootViewController
+    while let presented = top?.presentedViewController { top = presented }
+    return top
   }
 }

@@ -41,6 +41,7 @@ class VehicleNavigationSession
        _clock = clock;
 
   static const Duration minKeepAliveWait = Duration(milliseconds: 250);
+  static const String guidanceKey = 'saddle.guidance';
 
   final IVehicleLink _link;
   final IRideAssistRepository _repository;
@@ -56,6 +57,7 @@ class VehicleNavigationSession
   Timer? _keepAlive;
   NavStep? _step;
   String? _key;
+  bool _guided = false;
   int _seq = 0;
   DateTime? _sentAt;
   (Maneuver, int, String, bool)? _lastSent;
@@ -140,8 +142,25 @@ class VehicleNavigationSession
     _scheduleKeepAlive();
   }
 
+  @override
+  Future<void> guide({required NavStep step}) {
+    _guided = true;
+    return onStep(key: guidanceKey, step: step);
+  }
+
+  @override
+  Future<void> endGuidance() {
+    _guided = false;
+    return onEnded();
+  }
+
   void _onNotice(RideNotice notice) {
     switch (notice) {
+      case RideNavigationNotice() ||
+              RideNavigationRemovedNotice() ||
+              RideNavigationEndedNotice()
+          when _guided:
+        break;
       case RideNavigationNotice(:final key, :final step):
         unawaited(onStep(key: key, step: step));
       case RideNavigationRemovedNotice(:final key) when key == _key:
@@ -154,7 +173,9 @@ class VehicleNavigationSession
           RideCallEndedNotice() ||
           RidePhoneRingingNotice() ||
           RidePhoneOffhookNotice() ||
-          RidePhoneIdleNotice():
+          RidePhoneIdleNotice() ||
+          RideMessageCountsNotice() ||
+          RideSmsReceivedNotice():
         break;
     }
   }
@@ -278,7 +299,11 @@ class VehicleNavigationSession
     required NavStep step,
     required VehicleModel model,
   }) async {
-    final frames = NavigationFrames.encode(model: model, step: step);
+    final frames = NavigationFrames.encode(
+      model: model,
+      step: step,
+      vehicleModelCode: _link.currentTelemetry.vehicleModelCode,
+    );
     if (frames.isEmpty) {
       return;
     }

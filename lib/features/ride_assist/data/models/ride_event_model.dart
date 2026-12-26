@@ -1,5 +1,7 @@
 import 'package:freezed_annotation/freezed_annotation.dart';
 
+import '../../../../core/services/vehicle/domain/entities/message_counts.dart';
+import '../../../../core/services/vehicle/domain/entities/social_counts.dart';
 import '../../domain/entities/ride_notice.dart';
 import '../helpers/call_notice.dart';
 import '../helpers/maneuver_icon.dart';
@@ -28,9 +30,16 @@ abstract class RideEventModel with _$RideEventModel {
     String? number,
     String? name,
     @Default(false) bool outgoing,
+    @Default(0) int whatsappMessages,
+    @Default(0) int whatsappChats,
+    @Default(0) int facebook,
+    @Default(0) int instagram,
+    @Default(0) int unreadSms,
+    String? sender,
     @Default(<RideEventModel>[]) List<RideEventModel> maps,
     @Default(<RideEventModel>[]) List<RideEventModel> calls,
     RideEventModel? phone,
+    RideEventModel? counts,
   }) = _RideEventModel;
 
   factory RideEventModel.fromJson(Map<String, dynamic> json) =>
@@ -41,6 +50,8 @@ abstract class RideEventModel with _$RideEventModel {
   static const String typeCall = 'call';
   static const String typeCallRemoved = 'callRemoved';
   static const String typePhone = 'phone';
+  static const String typeCounts = 'counts';
+  static const String typeSms = 'sms';
   static const String typeSnapshot = 'snapshot';
   static const String stateRinging = 'ringing';
   static const String stateOffhook = 'offhook';
@@ -53,6 +64,8 @@ abstract class RideEventModel with _$RideEventModel {
     typeCall => [?_call()],
     typeCallRemoved => [if (!callsLeft) const RideNotice.callEnded()],
     typePhone => [_phone()],
+    typeCounts => [_counts()],
+    typeSms => [?_sms()],
     typeSnapshot => _snapshot(),
     _ => const [],
   };
@@ -101,6 +114,23 @@ abstract class RideEventModel with _$RideEventModel {
     _ => const RideNotice.phoneIdle(),
   };
 
+  RideNotice _counts() => RideNotice.messageCounts(
+    counts: MessageCounts(
+      social: SocialCounts(
+        whatsappMessages: whatsappMessages < 0 ? 0 : whatsappMessages,
+        whatsappChats: whatsappChats < 0 ? 0 : whatsappChats,
+        facebook: facebook < 0 ? 0 : facebook,
+        instagram: instagram < 0 ? 0 : instagram,
+      ),
+      unreadSms: unreadSms < 0 ? 0 : unreadSms,
+    ),
+  );
+
+  RideNotice? _sms() {
+    final value = _blankToNull(sender)?.trim();
+    return value == null ? null : RideNotice.smsReceived(sender: value);
+  }
+
   static String? _blankToNull(String? value) =>
       value == null || value.trim().isEmpty ? null : value;
 
@@ -108,6 +138,7 @@ abstract class RideEventModel with _$RideEventModel {
     final steps = [for (final entry in maps) ?entry._navigation()];
     final ringingCalls = calls.where((call) => call.ringing).toList();
     final phone = this.phone;
+    final counts = this.counts;
     return [
       steps.lastOrNull ?? const RideNotice.navigationEnded(),
       if (ringingCalls.lastOrNull?._call() case final ring?)
@@ -117,6 +148,7 @@ abstract class RideEventModel with _$RideEventModel {
       else if (phone == null)
         const RideNotice.callEnded(),
       phone?._phone() ?? const RideNotice.phoneIdle(),
+      if (counts != null) counts._counts(),
     ];
   }
 }

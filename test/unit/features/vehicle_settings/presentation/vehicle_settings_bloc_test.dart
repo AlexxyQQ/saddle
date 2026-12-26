@@ -324,4 +324,35 @@ void main() {
     );
     expect(const VehicleSettingsState().showTurns, isTrue);
   });
+
+  blocTest<VehicleSettingsBloc, VehicleSettingsState>(
+    'native music and message counts toggles are saved',
+    build: build,
+    seed: () => ready,
+    act: (bloc) => bloc
+      ..add(const VehicleSettingsNativeMusicToggled(true))
+      ..add(const VehicleSettingsMessageCountsToggled(true)),
+    expect: () => [
+      ready.copyWith(settings: settings.copyWith(nativeMusic: true)),
+      ready.copyWith(
+        settings: settings.copyWith(nativeMusic: true, messageCounts: true),
+      ),
+    ],
+    verify: (_) =>
+        verify(() => save(settings: any(named: 'settings'))).called(2),
+  );
+
+  test('native music support follows the resolved model', () {
+    expect(ready.nativeMusic, isFalse);
+    expect(ready.messageCounts, isFalse);
+    expect(ready.nativeMusicSupported, isFalse);
+    expect(
+      ready
+          .copyWith(
+            info: const VehicleDisplayInfo(model: VehicleModel.jupiterU279),
+          )
+          .nativeMusicSupported,
+      isTrue,
+    );
+  });
 }

@@ -5,4 +5,5 @@
     <string name="vehicle_search_searching">Searching for your vehicle…</string>
     <string name="vehicle_search_connected">Connected to your vehicle</string>
     <string name="vehicle_search_stop">Stop searching</string>
+    <string name="crash_alert_channel">Crash alert</string>
 </resources>

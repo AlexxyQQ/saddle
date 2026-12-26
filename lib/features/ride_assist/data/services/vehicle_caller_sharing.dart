@@ -5,7 +5,13 @@ import 'package:injectable/injectable.dart';
 import '../../../../core/error/guard.dart';
 import '../../../../core/error/typedef.dart';
 import '../../../../core/services/logger/data/app_logger.dart';
+import '../../../../core/services/vehicle/data/helpers/cluster_control_frames.dart';
+import '../../../../core/services/vehicle/domain/call_activity.dart';
+import '../../../../core/services/vehicle/domain/cluster_settings_store.dart';
+import '../../../../core/services/vehicle/domain/enums/ancs_command.dart';
+import '../../../../core/services/vehicle/domain/enums/vehicle_call_state.dart';
 import '../../../../core/services/vehicle/domain/enums/vehicle_link_status.dart';
+import '../../../../core/services/vehicle/domain/enums/vehicle_model.dart';
 import '../../../../core/services/vehicle/domain/vehicle_link.dart';
 import '../../../../core/storage/key_value_stores.dart';
 import '../../domain/enums/caller_sharing_status.dart';
@@ -18,21 +24,43 @@ class VehicleCallerSharing implements ICallerSharing {
     required IVehicleLink link,
     required ICallerSharingDataSource remote,
     required IPreferencesStore prefs,
+    required ICallActivity calls,
+    required IClusterSettingsStore clusterSettings,
   }) : _link = link,
        _remote = remote,
-       _prefs = prefs;
+       _prefs = prefs,
+       _calls = calls,
+       _clusterSettings = clusterSettings;
 
   static const String enabledKey = 'rideAssist.callerSharing';
+  static const Duration maxCallPause = Duration(seconds: 65);
+  static const Set<VehicleModel> pauseModels = {
+    VehicleModel.ntorqSmartXonnect,
+    VehicleModel.ntorqU577Base,
+    VehicleModel.ntorqU577Premium,
+    VehicleModel.ntorqU716,
+    VehicleModel.raider,
+    VehicleModel.jupiterU408,
+    VehicleModel.apacheRr310,
+    VehicleModel.apacheRtr310,
+    VehicleModel.apacheN597,
+    VehicleModel.ntorqU812,
+    VehicleModel.zestU714,
+  };
 
   final IVehicleLink _link;
   final ICallerSharingDataSource _remote;
   final IPreferencesStore _prefs;
+  final ICallActivity _calls;
+  final IClusterSettingsStore _clusterSettings;
   final _changes = StreamController<CallerSharingStatus>.broadcast();
 
   CallerSharingStatus _status = CallerSharingStatus.off;
   List<StreamSubscription<Object?>>? _subscriptions;
   String? _address;
   bool _authorized = false;
+  bool _ancsSent = false;
+  bool _pausedCycle = false;
 
   @override
   CallerSharingStatus get current => _status;
@@ -54,10 +82,13 @@ class VehicleCallerSharing implements ICallerSharing {
     }
     _subscriptions = [
       _link.status.listen((status) => _sync(link: status)),
+      _link.models.listen((_) => _onStateChanged()),
       _remote.authorized().listen((authorized) {
         _authorized = authorized && _address != null;
         _publish();
+        _onStateChanged();
       }),
+      _calls.changes.listen((_) => _syncPause()),
     ];
     _sync(link: _link.currentStatus);
   }
@@ -77,9 +108,66 @@ class VehicleCallerSharing implements ICallerSharing {
     if (address != _address) {
       _address = address;
       _authorized = false;
+      _ancsSent = false;
       unawaited(_share(address: address));
     }
+    if (!link.isConnected) {
+      _ancsSent = false;
+    }
     _publish();
+    _onStateChanged();
+  }
+
+  void _onStateChanged() {
+    _maybeSendAncs();
+    _syncPause();
+  }
+
+  void _maybeSendAncs() {
+    if (!_status.isActive ||
+        _ancsSent ||
+        !_link.currentStatus.isConnected ||
+        !_link.currentModel.capabilities.ancsControl) {
+      return;
+    }
+    final frame = ClusterControlFrames.ancs(
+      model: _link.currentModel,
+      level:
+          _clusterSettings.brightnessLevel ?? ClusterControlFrames.defaultLevel,
+      command: AncsCommand.normal,
+    );
+    if (frame == null) {
+      return;
+    }
+    _ancsSent = true;
+    unawaited(_sendAncs(frame: frame));
+  }
+
+  Future<void> _sendAncs({required List<int> frame}) async {
+    try {
+      await _link.send(frame: frame);
+    } on Object catch (error, stack) {
+      AppLogger.warning(
+        'ANCS control frame not sent',
+        error: error,
+        stackTrace: stack,
+      );
+    }
+  }
+
+  void _syncPause() {
+    final shouldPause =
+        _status.isActive &&
+        _link.currentStatus.isConnected &&
+        _calls.state == VehicleCallState.ringing &&
+        pauseModels.contains(_link.currentModel);
+    if (shouldPause && !_pausedCycle) {
+      _pausedCycle = true;
+      _link.pauseCycle(maxPause: maxCallPause);
+    } else if (!shouldPause && _pausedCycle) {
+      _pausedCycle = false;
+      _link.resumeCycle();
+    }
   }
 
   Future<void> _share({required String? address}) async {
@@ -112,6 +200,10 @@ class VehicleCallerSharing implements ICallerSharing {
   @override
   @disposeMethod
   Future<void> dispose() async {
+    if (_pausedCycle) {
+      _pausedCycle = false;
+      _link.resumeCycle();
+    }
     for (final subscription
         in _subscriptions ?? const <StreamSubscription<Object?>>[]) {
       await subscription.cancel();

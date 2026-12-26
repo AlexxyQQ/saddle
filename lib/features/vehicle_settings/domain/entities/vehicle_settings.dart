@@ -24,6 +24,8 @@ abstract class VehicleSettings with _$VehicleSettings {
     @Default(true) bool showCaller,
     @Default(true) bool callButtons,
     @Default(false) bool rejectSms,
+    @Default(false) bool nativeMusic,
+    @Default(false) bool messageCounts,
     @Default('') String rejectSmsText,
   }) = _VehicleSettings;
 

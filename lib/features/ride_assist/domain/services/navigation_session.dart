@@ -5,6 +5,10 @@ abstract interface class INavigationSession {
 
   Stream<NavStep?> watch();
 
+  Future<void> guide({required NavStep step});
+
+  Future<void> endGuidance();
+
   void start();
 
   Future<void> stop();

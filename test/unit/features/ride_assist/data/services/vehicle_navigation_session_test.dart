@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:fake_async/fake_async.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fpdart/fpdart.dart';
 import 'package:saddle/core/error/app_exception.dart';
@@ -30,6 +31,7 @@ class _Link implements IVehicleLink {
   int displayTexts = 0;
   VehicleModel model = VehicleModel.ntorqU812;
   VehicleLinkStatus linkStatus = VehicleLinkStatus.connected;
+  VehicleTelemetry telemetryNow = const VehicleTelemetry();
 
   @override
   VehicleLinkStatus get currentStatus => linkStatus;
@@ -38,7 +40,7 @@ class _Link implements IVehicleLink {
   Stream<VehicleLinkStatus> get status => const Stream.empty();
 
   @override
-  VehicleTelemetry get currentTelemetry => const VehicleTelemetry();
+  VehicleTelemetry get currentTelemetry => telemetryNow;
 
   @override
   Stream<VehicleTelemetry> get telemetry => const Stream.empty();
@@ -99,6 +101,15 @@ class _Link implements IVehicleLink {
     required List<int> frame,
     required Duration hold,
   }) => send(frame: frame);
+
+  @override
+  Future<bool> startFindMe() async => false;
+
+  @override
+  void pauseCycle({required Duration maxPause}) {}
+
+  @override
+  void resumeCycle() {}
 }
 
 class _Repository implements IRideAssistRepository {
@@ -309,6 +320,54 @@ void main() {
     });
   });
 
+  test('the cluster model code picks the Raider LCD arrows', () {
+    fakeAsync((async) {
+      link
+        ..model = VehicleModel.raider
+        ..telemetryNow = const VehicleTelemetry(
+          vehicleModelCode: VehicleModel.lcdClusterModelCode,
+        );
+      session(async);
+      notify(async, const RideNotice.navigation(key: 'k', step: right));
+      expect(
+        link.writes.single,
+        NavigationFrames.encode(
+          model: VehicleModel.raider,
+          step: right,
+          vehicleModelCode: VehicleModel.lcdClusterModelCode,
+        ),
+      );
+      expect(
+        link.writes.single,
+        isNot(NavigationFrames.encode(model: VehicleModel.raider, step: right)),
+      );
+    });
+  });
+
+  test('stopping an Apache route sends the cancel frame exactly once', () {
+    fakeAsync((async) {
+      link.model = VehicleModel.apacheRr310;
+      session(async);
+      notify(async, const RideNotice.navigation(key: 'k', step: left));
+      notify(async, const RideNotice.navigationEnded());
+      notify(async, const RideNotice.navigationEnded());
+      async.elapse(const Duration(seconds: 10));
+      final cancel = NavigationFrames.encode(
+        model: VehicleModel.apacheRr310,
+        step: left.copyWith(stopped: true),
+      );
+      expect(
+        link.writes.where(
+          (frames) =>
+              frames.length == cancel.length &&
+              listEquals(frames.single, cancel.single),
+        ),
+        hasLength(1),
+      );
+      expect(link.writes.last, cancel);
+    });
+  });
+
   test('only the route notification ends the route', () {
     fakeAsync((async) {
       final nav = session(async);
@@ -371,6 +430,82 @@ void main() {
       notify(async, const RideNotice.navigation(key: 'k', step: right));
       async.elapse(const Duration(seconds: 10));
       expect(link.writes, [framesOf(left)]);
+    });
+  });
+  group('in-app guidance', () {
+    test('wins over Google Maps turns while it runs', () {
+      fakeAsync((async) {
+        final nav = session(async);
+        notify(async, const RideNotice.navigation(key: 'maps', step: left));
+        expect(nav.current, left);
+        unawaited(nav.guide(step: right));
+        async.flushMicrotasks();
+        expect(nav.current, right);
+        expect(link.writes.last, framesOf(right));
+        final sent = link.writes.length;
+        notify(async, const RideNotice.navigation(key: 'maps', step: left));
+        notify(async, const RideNotice.navigationRemoved(key: 'maps'));
+        notify(async, const RideNotice.navigationEnded());
+        expect(nav.current, right);
+        expect(link.writes, hasLength(sent));
+        expect(navigation.active, isTrue);
+      });
+    });
+
+    test('ending it clears the display like a Maps stop', () {
+      fakeAsync((async) {
+        final nav = session(async);
+        unawaited(nav.guide(step: left));
+        async.flushMicrotasks();
+        unawaited(nav.endGuidance());
+        async.flushMicrotasks();
+        expect(nav.current, isNull);
+        expect(navigation.active, isFalse);
+        expect(link.writes.last, framesOf(left.copyWith(stopped: true)));
+        expect(link.displayTexts, 1);
+      });
+    });
+
+    test('Google Maps turns are mirrored again after it ends', () {
+      fakeAsync((async) {
+        final nav = session(async);
+        unawaited(nav.guide(step: left));
+        async.flushMicrotasks();
+        unawaited(nav.endGuidance());
+        async.flushMicrotasks();
+        notify(async, const RideNotice.navigation(key: 'maps', step: right));
+        expect(nav.current, right);
+        expect(link.writes.last, framesOf(right));
+      });
+    });
+
+    test('is held during a call and resent after it', () {
+      fakeAsync((async) {
+        final nav = session(async);
+        calls.update(state: VehicleCallState.ringing);
+        unawaited(nav.guide(step: left));
+        async.flushMicrotasks();
+        expect(link.writes, isEmpty);
+        expect(nav.current, left);
+        calls.update(state: VehicleCallState.idle);
+        async.elapse(const Duration(seconds: 3));
+        expect(link.writes, isNotEmpty);
+        expect(link.writes.last, framesOf(left));
+      });
+    });
+
+    test('follows the turn-by-turn setting', () {
+      fakeAsync((async) {
+        settings.value = const VehicleDisplaySettings(showTurns: false);
+        final nav = session(async);
+        unawaited(nav.guide(step: left));
+        async
+          ..flushMicrotasks()
+          ..elapse(const Duration(seconds: 5));
+        expect(link.writes, isEmpty);
+        expect(navigation.active, isFalse);
+        expect(nav.current, left);
+      });
     });
   });
 }

@@ -63,8 +63,8 @@ void main() {
       '5a 18 23 00 00 00 00 2e 5a 00 00 7e 02 58 00 00 00 00 00 ff',
     );
     expect(t.engineLoad, 35);
-    expect(t.intakeTemp, 0x2e);
-    expect(t.engineTemp, 0x5a);
+    expect(t.intakeTemp, 0x2e - 40);
+    expect(t.engineTemp, 0x5a - 40);
     expect(t.batteryVoltage, 126);
     expect(t.engineRunTime, 600);
     expect(t.hasHealth, isTrue);

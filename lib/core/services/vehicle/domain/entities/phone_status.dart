@@ -11,6 +11,7 @@ abstract class PhoneStatus with _$PhoneStatus {
     @Default(0) int signalLevel,
     @Default(0) int networkType,
     @Default(0) int missedCalls,
+    @Default(0) int unreadMessages,
     @Default(VehicleCallState.idle) VehicleCallState callState,
   }) = _PhoneStatus;
 }

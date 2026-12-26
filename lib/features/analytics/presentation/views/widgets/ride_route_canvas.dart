@@ -6,17 +6,16 @@ import 'package:latlong2/latlong.dart';
 
 import '../../../../../config/constants/gen/locale_keys.g.dart';
 import '../../../../../core/presentation/design/design.dart';
+import '../../../../../core/presentation/map/enums/ride_basemap.dart';
+import '../../../../../core/presentation/map/models/ride_map_viewport.dart';
+import '../../../../../core/presentation/map/views/widgets/widgets_exports.dart';
 import '../../../domain/entities/ride_stop.dart';
 import '../../../domain/entities/route_point.dart';
-import '../../enums/ride_basemap.dart';
 import '../../formatters/ride_format.dart';
 import '../../formatters/route_speed_palette.dart';
-import '../../models/ride_map_viewport.dart';
 import '../../models/ride_replay_frame.dart';
-import 'ride_map_attribution.dart';
 import 'ride_replay_marker.dart';
 import 'ride_replay_path.dart';
-import 'ride_tile_layer.dart';
 
 class RideRouteCanvas extends StatelessWidget {
   const RideRouteCanvas({

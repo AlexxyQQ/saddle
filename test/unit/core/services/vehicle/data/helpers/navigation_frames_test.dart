@@ -128,30 +128,30 @@ void main() {
       expect(stage(nav(Maneuver.sharpLeft, 0)), 3);
       expect(stage(nav(Maneuver.right, 0)), 4);
       expect(stage(nav(Maneuver.uTurn, 30)), 1);
-      expect(code(nav(Maneuver.uTurn, 30)), 19);
+      expect(code(nav(Maneuver.uTurn, 30)), 6);
     });
 
     test('arrow codes', () {
-      expect(code(nav(Maneuver.right, 300)), 10);
-      expect(code(nav(Maneuver.sharpRight, 300)), 11);
+      expect(code(nav(Maneuver.right, 300)), 3);
+      expect(code(nav(Maneuver.sharpRight, 300)), 4);
       expect(stage(nav(Maneuver.slightRight, 600)), 1);
-      expect(code(nav(Maneuver.slightRight, 600)), 12);
-      expect(code(nav(Maneuver.forkRight, 600)), 17);
-      expect(code(nav(Maneuver.forkLeft, 600)), 7);
-      expect(code(nav(Maneuver.destination, 600)), 22);
-      expect(code(nav(Maneuver.roundabout, 600)), 48);
-      expect(code(nav(Maneuver.roundaboutLeft, 600)), 28);
-      expect(code(nav(Maneuver.roundaboutRight, 600)), 32);
+      expect(code(nav(Maneuver.slightRight, 600)), 5);
+      expect(code(nav(Maneuver.forkRight, 600)), 16);
+      expect(code(nav(Maneuver.forkLeft, 600)), 15);
+      expect(code(nav(Maneuver.destination, 600)), 8);
+      expect(code(nav(Maneuver.roundabout, 600)), 68);
+      expect(code(nav(Maneuver.roundaboutLeft, 600)), 66);
+      expect(code(nav(Maneuver.roundaboutRight, 600)), 70);
     });
 
     test('far turns and straight keep to the road', () {
       final far = nav(Maneuver.right, 1500);
       expect(stage(far), 5);
-      expect(code(far), 57);
+      expect(code(far), 7);
       expect(text(far[1]), NavigationFrames.stayOnRoad);
       final straight = nav(Maneuver.straight, 200);
       expect(stage(straight), 5);
-      expect(code(straight), 57);
+      expect(code(straight), 7);
     });
 
     test('arrival and cancelled routes', () {
@@ -174,16 +174,31 @@ void main() {
       expect(NavigationFrames.smartXonnectDistance(meters: 330), 350);
     });
 
-    test('the Raider uses SmartXonnect frames with its own arrows', () {
+    test('the Raider sends raw arrows until the cluster says it is an LCD', () {
       final frames = NavigationFrames.encode(
         model: VehicleModel.raider,
         step: step(toTurn: 300, maneuver: Maneuver.right),
       );
       expect(
         hex(frames[0]),
-        '5a 4e 01 2c 00 0a 01 11 70 0a 01 01 00 00 01 00 00 00 00 ff',
+        '5a 4e 01 2c 00 0a 01 11 70 03 01 01 00 00 01 00 00 00 00 ff',
       );
       expect(text(frames[1]), 'Turn right');
+    });
+
+    test('the Raider LCD keeps its own arrow table', () {
+      final frames = NavigationFrames.encode(
+        model: VehicleModel.raider,
+        step: step(toTurn: 300, maneuver: Maneuver.right),
+        vehicleModelCode: 0xE3,
+      );
+      expect(frames[0][9], 10);
+      final tft = NavigationFrames.encode(
+        model: VehicleModel.raider,
+        step: step(toTurn: 300, maneuver: Maneuver.right),
+        vehicleModelCode: 0x10,
+      );
+      expect(tft[0][9], 3);
     });
   });
 
@@ -223,7 +238,66 @@ void main() {
       final arrived = nav(Maneuver.destination, 0, left: 10)[0];
       expect(arrived[9], NavigationFrames.apacheArrivedArrow);
       expect(arrived[11], 0);
-      expect(nav(Maneuver.left, 100, stopped: true), isEmpty);
+    });
+
+    test('a stopped route without arrival sends one cancel frame', () {
+      final cancel = nav(Maneuver.left, 100, stopped: true);
+      expect(cancel, hasLength(1));
+      expect(
+        hex(cancel[0]),
+        '5a 4e 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 ff',
+      );
+    });
+
+    test('the old stack Apache sends nothing when a route stops', () {
+      final frames = NavigationFrames.encode(
+        model: VehicleModel.apacheU449,
+        step: step(toTurn: 100, maneuver: Maneuver.left, stopped: true),
+      );
+      expect(frames, isEmpty);
+    });
+
+    test('U796, U797 and N597 read the decimal table as hex', () {
+      for (final model in [
+        VehicleModel.apacheU796,
+        VehicleModel.apacheU797,
+        VehicleModel.apacheN597,
+      ]) {
+        final arrows = {
+          for (final maneuver in [
+            Maneuver.right,
+            Maneuver.sharpRight,
+            Maneuver.slightRight,
+            Maneuver.uTurn,
+            Maneuver.straight,
+            Maneuver.roundabout,
+            Maneuver.roundaboutLeft,
+            Maneuver.roundaboutRight,
+          ])
+            maneuver: model.pictogram(maneuver: maneuver),
+        };
+        expect(arrows, {
+          Maneuver.right: 0x10,
+          Maneuver.sharpRight: 0x11,
+          Maneuver.slightRight: 0x12,
+          Maneuver.uTurn: 0x09,
+          Maneuver.straight: 0x57,
+          Maneuver.roundabout: 0x48,
+          Maneuver.roundaboutLeft: 0x28,
+          Maneuver.roundaboutRight: 0x32,
+        }, reason: model.name);
+      }
+    });
+
+    test('the 310s send raw numbers', () {
+      for (final model in [
+        VehicleModel.apacheRr310,
+        VehicleModel.apacheRtr310,
+      ]) {
+        for (final maneuver in Maneuver.values) {
+          expect(model.pictogram(maneuver: maneuver), maneuver.mappls);
+        }
+      }
     });
   });
 
@@ -261,8 +335,22 @@ void main() {
         VehicleModel.ntorqU577Premium.pictogram(maneuver: Maneuver.straight),
         0x57,
       );
-      expect(VehicleModel.raider.pictogram(maneuver: Maneuver.forkLeft), 2);
-      expect(VehicleModel.raider.pictogram(maneuver: Maneuver.uTurn), 9);
+      expect(VehicleModel.raider.pictogram(maneuver: Maneuver.forkLeft), 15);
+      expect(VehicleModel.raider.pictogram(maneuver: Maneuver.uTurn), 6);
+      expect(
+        VehicleModel.raider.pictogram(
+          maneuver: Maneuver.forkLeft,
+          vehicleModelCode: VehicleModel.lcdClusterModelCode,
+        ),
+        2,
+      );
+      expect(
+        VehicleModel.raider.pictogram(
+          maneuver: Maneuver.uTurn,
+          vehicleModelCode: VehicleModel.lcdClusterModelCode,
+        ),
+        9,
+      );
       expect(VehicleModel.apacheU449.pictogram(maneuver: Maneuver.uTurn), 9);
       expect(VehicleModel.ronin.pictogram(maneuver: Maneuver.slightLeft), 15);
       expect(VehicleModel.ronin.pictogram(maneuver: Maneuver.uTurn), 41);

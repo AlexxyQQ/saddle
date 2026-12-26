@@ -128,6 +128,24 @@ final class VehicleSettingsRejectMessageChanged extends VehicleSettingsEvent {
   List<Object?> get props => [value];
 }
 
+final class VehicleSettingsNativeMusicToggled extends VehicleSettingsEvent {
+  const VehicleSettingsNativeMusicToggled(this.enabled);
+
+  final bool enabled;
+
+  @override
+  List<Object?> get props => [enabled];
+}
+
+final class VehicleSettingsMessageCountsToggled extends VehicleSettingsEvent {
+  const VehicleSettingsMessageCountsToggled(this.enabled);
+
+  final bool enabled;
+
+  @override
+  List<Object?> get props => [enabled];
+}
+
 final class VehicleSettingsSendRequested extends VehicleSettingsEvent {
   const VehicleSettingsSendRequested();
 }

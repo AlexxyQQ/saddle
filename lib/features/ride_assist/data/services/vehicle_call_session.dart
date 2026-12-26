@@ -155,7 +155,9 @@ class VehicleCallSession implements ICallSession {
         }
       case RideNavigationNotice() ||
           RideNavigationRemovedNotice() ||
-          RideNavigationEndedNotice():
+          RideNavigationEndedNotice() ||
+          RideMessageCountsNotice() ||
+          RideSmsReceivedNotice():
         break;
     }
   }

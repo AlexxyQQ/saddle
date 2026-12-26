@@ -5,6 +5,7 @@ import 'package:saddle/core/services/vehicle/domain/entities/ambient_conditions.
 import 'package:saddle/core/services/vehicle/domain/entities/now_playing.dart';
 import 'package:saddle/core/services/vehicle/domain/entities/phone_status.dart';
 import 'package:saddle/core/services/vehicle/domain/entities/range_estimate.dart';
+import 'package:saddle/core/services/vehicle/domain/entities/social_counts.dart';
 import 'package:saddle/core/services/vehicle/domain/entities/vehicle_display_settings.dart';
 import 'package:saddle/core/services/vehicle/domain/entities/vehicle_telemetry.dart';
 import 'package:saddle/core/services/vehicle/domain/enums/display_token.dart';
@@ -52,6 +53,7 @@ void main() {
       'range': '150',
       'fuel': '4',
       'mileage': '48',
+      'whatsapp': null,
       'missed': '2',
     });
   });
@@ -174,5 +176,21 @@ void main() {
       );
       expect(values()[DisplayToken.range], isNull);
     });
+  });
+
+  test('whatsapp token uses the unread whatsapp message count', () {
+    final values = DisplayTemplateValues.build(
+      settings: const VehicleDisplaySettings(),
+      telemetry: const VehicleTelemetry(),
+      phone: const PhoneStatus(),
+      model: VehicleModel.ntorqU812,
+      now: DateTime(2026, 11, 4, 9, 30),
+      social: const SocialCounts(whatsappMessages: 4, whatsappChats: 2),
+    );
+    expect(values[DisplayToken.whatsapp], '4');
+    expect(
+      DisplayTemplate.render(template: 'WA {whatsapp}', values: values),
+      'WA 4',
+    );
   });
 }

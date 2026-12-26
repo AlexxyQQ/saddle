@@ -24,6 +24,7 @@ import '../features/analytics/domain/usecases/start_ride_recorder_use_case.dart'
 import '../features/app_settings/domain/usecases/get_app_preferences_use_case.dart';
 import '../features/care/domain/usecases/start_care_monitor_use_case.dart';
 import '../features/care/presentation/notifiers/care_alert_notifier.dart';
+import '../features/crash_alert/presentation/notifiers/crash_alert_notifier.dart';
 import '../features/ride_assist/domain/usecases/start_ride_assist_use_case.dart';
 import '../features/vehicle_search/domain/usecases/start_vehicle_search_use_case.dart';
 import '../features/vehicle_search/presentation/notifiers/vehicle_search_notifier.dart';
@@ -108,6 +109,7 @@ abstract final class Bootstrap {
         locator<CareAlertNotifier>().start();
         locator<VehicleSearchNotifier>().start();
         locator<StartVehicleSearchUseCase>()();
+        locator<CrashAlertNotifier>().start();
 
         final startLocale = AppLocales.resolveStart(
           savedTag: locator<GetAppPreferencesUseCase>()().localeTag,

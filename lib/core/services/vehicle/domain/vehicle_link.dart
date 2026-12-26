@@ -47,6 +47,12 @@ abstract interface class IVehicleLink {
 
   Future<void> sendHeldText({required List<int> frame, required Duration hold});
 
+  Future<bool> startFindMe();
+
+  void pauseCycle({required Duration maxPause});
+
+  void resumeCycle();
+
   Future<void> dispose();
 }
 

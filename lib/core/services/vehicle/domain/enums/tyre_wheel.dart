@@ -1,0 +1,1 @@
+enum TyreWheel { front, rear }

@@ -6,10 +6,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:saddle/app/theme/app_theme.dart';
+import 'package:saddle/core/presentation/map/bloc/ride_basemap_cubit.dart';
+import 'package:saddle/core/presentation/map/enums/ride_basemap.dart';
+import 'package:saddle/core/presentation/map/enums/ride_map_credit.dart';
 import 'package:saddle/features/analytics/domain/entities/route_point.dart';
-import 'package:saddle/features/analytics/presentation/bloc/ride_basemap_cubit.dart';
-import 'package:saddle/features/analytics/presentation/enums/ride_basemap.dart';
-import 'package:saddle/features/analytics/presentation/enums/ride_map_credit.dart';
 import 'package:saddle/features/analytics/presentation/views/widgets/ride_route_map.dart';
 
 import '../../../../../helpers/mock_ride_basemap_cubit.dart';

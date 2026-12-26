@@ -1,5 +1,6 @@
 import 'package:freezed_annotation/freezed_annotation.dart';
 
+import '../enums/music_layout.dart';
 import '../enums/vehicle_nav_layout.dart';
 
 part 'vehicle_capabilities.freezed.dart';
@@ -21,5 +22,13 @@ abstract class VehicleCapabilities with _$VehicleCapabilities {
     @Default(false) bool lapTimer,
     @Default(false) bool birthday,
     @Default(false) bool findMe,
+    @Default(MusicLayout.none) MusicLayout musicLayout,
+    @Default(false) bool socialFrame,
+    @Default(false) bool brightness,
+    @Default(false) bool ancsControl,
+    @Default(false) bool disconnectFrame,
+    @Default(false) bool tyrePressure,
+    @Default(false) bool unreadCount,
+    @Default(false) bool warningLamps,
   }) = _VehicleCapabilities;
 }

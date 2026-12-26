@@ -10,6 +10,7 @@ import 'vehicle_garage_card.dart';
 import 'vehicle_settings_form.dart';
 import 'vehicle_settings_message.dart';
 import 'vehicle_settings_skeleton.dart';
+import 'vehicle_settings_slots.dart';
 
 class VehicleSettingsBody extends StatelessWidget {
   const VehicleSettingsBody({required this.state, super.key});
@@ -36,6 +37,7 @@ class VehicleSettingsBody extends StatelessWidget {
               message: LocaleKeys.features_vehicleSettings_empty.tr(),
             ),
             const VehicleGarageCard(),
+            ?VehicleSettingsSlots.maybeOf(context)?.appRows,
           ],
         ),
       ),

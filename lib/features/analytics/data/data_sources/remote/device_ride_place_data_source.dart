@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:easy_localization/easy_localization.dart'
     show StringTranslateExtension;
 import 'package:flutter/foundation.dart';
@@ -20,6 +22,7 @@ class DeviceRidePlaceDataSource implements IRidePlaceDataSource {
     : _lifecycle = lifecycle;
 
   static const Duration interval = Duration(seconds: 1);
+  static const Duration currentFixTimeout = Duration(seconds: 15);
 
   final IAppLifecycle _lifecycle;
   bool _openedVisible = false;
@@ -64,6 +67,30 @@ class DeviceRidePlaceDataSource implements IRidePlaceDataSource {
 
   @override
   bool canReopenFixes() => !_openedVisible || _visible;
+
+  @override
+  Future<GeoFix?> currentFix() async {
+    if (!await _permitted() || !await Geolocator.isLocationServiceEnabled()) {
+      return null;
+    }
+    try {
+      final position = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.high,
+          timeLimit: currentFixTimeout,
+        ),
+      );
+      return GeoFix(
+        t: position.timestamp.millisecondsSinceEpoch,
+        latitude: position.latitude,
+        longitude: position.longitude,
+        accuracyM: position.accuracy,
+        speedMps: position.speed >= 0 ? position.speed : null,
+      );
+    } on TimeoutException {
+      return null;
+    }
+  }
 
   Future<bool> _permitted() async {
     final access = await Geolocator.checkPermission();

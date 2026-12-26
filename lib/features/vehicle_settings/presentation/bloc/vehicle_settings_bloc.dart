@@ -135,6 +135,20 @@ class VehicleSettingsBloc
       ),
       transformer: sequential(),
     );
+    on<VehicleSettingsNativeMusicToggled>(
+      (event, emit) => _edit(
+        emit: emit,
+        change: (settings) => settings.copyWith(nativeMusic: event.enabled),
+      ),
+      transformer: sequential(),
+    );
+    on<VehicleSettingsMessageCountsToggled>(
+      (event, emit) => _edit(
+        emit: emit,
+        change: (settings) => settings.copyWith(messageCounts: event.enabled),
+      ),
+      transformer: sequential(),
+    );
     on<VehicleSettingsSendRequested>(_send, transformer: droppable());
   }
 

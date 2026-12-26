@@ -48,8 +48,12 @@ plus ride recording, a service log, and local backup & export. Open source, on-d
 |                         |                                                                                                                  |
 | ----------------------- | ---------------------------------------------------------------------------------------------------------------- |
 | 📞 **Calls**            | The caller's name on the cluster. Accept or reject from the handlebar buttons (Android).                         |
-| 🧭 **Directions**       | Google Maps turn-by-turn arrows mirrored to the cluster (Android).                                               |
-| 🎵 **Music and text**   | What's playing, weather, remaining range, the clock, or any text you write, on line 2.                           |
+| 🧭 **Directions**       | Search a place or drop a pin and get turn-by-turn in Saddle on Android and iOS, with the next turn on the cluster. Google Maps turns are also mirrored (Android). |
+| 🎵 **Music and text**   | What's playing (line 2 or opt-in native cluster music screen), weather, remaining range, clock, Android unread SMS/social counts, or any text you write. |
+| 📊 **Vehicle status**   | Live speed, RPM, gear, ride mode, lean angle, health warnings, tyre readings (Apache 310s), trip counters, track laps and personal bests. |
+| 🎛️ **Cluster controls** | Find my vehicle (Bluetooth range) and experimental cluster brightness controls on supported models.              |
+| 🚨 **Crash alert**      | Opt-in best-effort crash detection while riding with a 60-second countdown, encrypted emergency contacts and map-link alerts. |
+| 🌐 **Languages**        | Switch between system language, English and Nepali in Settings.                                                  |
 | 🔌 **Always connected** | Looks for your scooter in the background and connects when you switch it on.                                     |
 | 🛣️ **Rides**            | GPS route recording, history with day, week and month summaries, and replay at 0.5x to 4x.                       |
 | 🔧 **Care**             | Service intervals, fuel fills, insurance and PUC dates, and a range estimate for clusters that don't report one. |
@@ -72,7 +76,13 @@ plus ride recording, a service log, and local backup & export. Open source, on-d
 | Accept, end or reject a call from the cluster   |                      ✅                      |                          ❌                           |
 | Reject with an SMS                              |                      ✅                      |                          ❌                           |
 | Turn-by-turn from Google Maps                   |                      ✅                      |                          ❌                           |
-| Now playing                                     |               ✅ any media app               |                ⚠️ Apple Music app only                |
+| Turn-by-turn in Saddle, shown on the cluster    |                      ✅                      |   ⚠️ needs location set to **Always** with the screen locked    |
+| Now playing (line 2 & opt-in native screen)     |               ✅ any media app               |                ⚠️ Apple Music app only                |
+| Unread SMS/social counts & SMS sender           |           ✅ opt-in (counts/sender only)     |       ❌ iOS blocks reading other apps' alerts        |
+| Live vehicle status, trips, tyres & track laps  |                      ✅                      |                          ✅                           |
+| Find my vehicle & experimental brightness       |                      ✅                      |                          ✅                           |
+| Opt-in crash alert                              |   ✅ silent SMS + full-screen alarm alert    | ⚠️ local alert + pre-filled SMS sheet (tap Send)      |
+| Language picker (English / Nepali)              |                      ✅                      |                          ✅                           |
 | Ride GPS recording                              |                      ✅                      | ⚠️ background starts need location set to **Always**  |
 | Ride history, replay and maps                   |                      ✅                      |                          ✅                           |
 | Parked spot                                     |                      ✅                      |                          ✅                           |
@@ -129,6 +139,8 @@ flutter run --dart-define-from-file=env/dev.json
 
 Rides, routes, the garage, care records and settings stay on your phone. Local backups are stored on your device and exported only when you choose to share or save a file. Saddle has no server of its own and requires no account.
 
+Navigation looks things up online, and says so the first time you use it. The words you type in the search box go to [Photon](https://photon.komoot.io), run by komoot. The start and end points of a route go to [Valhalla](https://valhalla1.openstreetmap.de), run by FOSSGIS e.V. for OpenStreetMap. Saddle sends no search position, no account and no identifier beyond the app name "Saddle". Both services are public and keyless, may throttle heavy use and have no uptime promise. A route that has loaded keeps guiding without a connection. Recent places and your home and work places stay on your phone.
+
 ## Credits
 
 - Weather and air quality: [Open-Meteo](https://open-meteo.com), licensed
@@ -138,6 +150,10 @@ Rides, routes, the garage, care records and settings stay on your phone. Local b
   [OpenMapTiles](https://www.openmaptiles.org/) schema and its
   [Positron](assets/map/positron/LICENSE.md) and
   [Dark Matter](assets/map/dark_matter/LICENSE.md) styles.
+- Place search by [Photon](https://photon.komoot.io) and routing by
+  [Valhalla](https://valhalla1.openstreetmap.de) (FOSSGIS e.V.), both using
+  OpenStreetMap data. Found a mistake in the map?
+  [Fix the map](https://www.openstreetmap.org/fixthemap).
 - Fonts: [JetBrains Mono](assets/fonts/OFL-JetBrainsMono.txt) and
   [Plus Jakarta Sans](assets/fonts/OFL-PlusJakartaSans.txt), SIL Open Font License 1.1.
 

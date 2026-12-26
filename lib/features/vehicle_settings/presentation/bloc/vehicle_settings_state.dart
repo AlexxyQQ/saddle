@@ -99,6 +99,17 @@ abstract class VehicleSettingsState with _$VehicleSettingsState {
 
   bool get rejectSms => settings?.rejectSms ?? false;
 
+  bool get nativeMusic => settings?.nativeMusic ?? false;
+
+  bool get messageCounts => settings?.messageCounts ?? false;
+
+  bool get nativeMusicSupported =>
+      resolvedModel.capabilities.musicLayout.supported;
+
+  String get nativeMusicHint => nativeMusicSupported
+      ? LocaleKeys.features_vehicleSettings_nativeMusicHint.tr()
+      : LocaleKeys.features_vehicleSettings_nativeMusicUnsupported.tr();
+
   bool get canEditRejectMessage => callButtons && rejectSms;
 
   String get rejectMessage => settings?.rejectSmsText ?? '';

@@ -5,6 +5,8 @@ import '../../features/onboarding/presentation/views/widgets/launch/widgets_expo
 import 'care_summary_slot.dart';
 import 'listener_access_slot.dart';
 import 'missed_ride_slot.dart';
+import 'navigation_slot.dart';
+import 'vehicle_status_slot.dart';
 
 class DashboardComposition extends StatelessWidget {
   const DashboardComposition({required this.child, super.key});
@@ -17,6 +19,8 @@ class DashboardComposition extends StatelessWidget {
     notice: const ListenerAccessSlot(),
     care: const CareSummarySlot(),
     missedRide: const MissedRideSlot(),
+    navigation: const NavigationSlot(),
+    vehicleStatus: const VehicleStatusSlot(),
     child: child,
   );
 }

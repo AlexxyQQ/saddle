@@ -7,6 +7,12 @@ abstract final class ApiConstants {
     'Accept': 'application/json',
   };
 
+  static const String valhallaBaseUrl = 'https://valhalla1.openstreetmap.de';
+  static const String photonBaseUrl = 'https://photon.komoot.io';
+  static const String clientName = 'Saddle';
+  static const String clientIdHeader = 'X-Client-Id';
+  static const String clientId = 'saddle';
+
   static const String refreshTokenPath = 'auth/refresh';
 
   static const String refreshRequestField = 'refresh_token';

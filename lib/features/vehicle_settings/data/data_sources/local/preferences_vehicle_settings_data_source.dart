@@ -41,6 +41,8 @@ class PreferencesVehicleSettingsDataSource
       showCaller: display.showCaller,
       callButtons: display.callButtons,
       rejectSms: display.rejectSms,
+      nativeMusic: display.nativeMusic,
+      messageCounts: display.messageCounts,
       rejectSmsText: display.rejectSmsText,
     );
   }
@@ -70,6 +72,8 @@ class PreferencesVehicleSettingsDataSource
         showCaller: settings.showCaller,
         callButtons: settings.callButtons,
         rejectSms: settings.rejectSms,
+        nativeMusic: settings.nativeMusic,
+        messageCounts: settings.messageCounts,
         rejectSmsText: settings.rejectSmsText.trim(),
       ),
     );

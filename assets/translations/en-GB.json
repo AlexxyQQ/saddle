@@ -76,6 +76,62 @@
     "openstreetmapContributors": "OpenStreetMap contributors"
   },
   "features": {
+    "navigation": {
+      "title": "Navigate",
+      "mapLabel": "Navigation map",
+      "searchLabel": "Search a place",
+      "searchClear": "Clear search",
+      "searchMinimum": "Type at least 3 characters",
+      "recents": "Recent",
+      "saved": "Saved places",
+      "home": "Home",
+      "work": "Work",
+      "notSet": "Not set yet",
+      "setHome": "Set as home",
+      "setWork": "Set as work",
+      "removeSaved": "Remove",
+      "forget": "Remove from recent",
+      "chooseOnMap": "Choose on map",
+      "pinned": "Dropped pin",
+      "pickHint": "Long-press the map to drop a pin",
+      "directions": "Directions",
+      "emptyTitle": "No places found",
+      "emptyMessage": "Try another name or drop a pin on the map.",
+      "searchErrorTitle": "Search unavailable",
+      "retry": "Try again",
+      "disclosure": {
+        "title": "Online lookup",
+        "message": "Places are searched with Photon (komoot) and routes are planned with Valhalla (FOSSGIS), both using OpenStreetMap data. Your search words and the start and end points of a route are sent to these services. A route that has loaded keeps guiding without a connection.",
+        "accept": "Got it"
+      },
+      "credits": {
+        "fixMap": "Fix the map"
+      },
+      "preview": {
+        "from": "From your location",
+        "start": "Start navigation",
+        "loading": "Finding a route",
+        "noGpsTitle": "Location unavailable",
+        "noGpsMessage": "Turn on location and allow Saddle to use it, then try again.",
+        "errorTitle": "No route found",
+        "arrival": "Arrive {}"
+      },
+      "guidance": {
+        "acquiring": "Finding your position",
+        "guiding": "On route",
+        "rerouting": "Finding a new route",
+        "noData": "No connection. Following the last route.",
+        "gpsLost": "GPS signal lost",
+        "arrived": "You have arrived",
+        "stop": "Stop navigation",
+        "done": "Done",
+        "recenter": "Recenter map",
+        "toDestination": "To {}"
+      },
+      "card": {
+        "idle": "Search a place or drop a pin"
+      }
+    },
     "driveBackup": {
       "title": "Google Drive backup",
       "description": "Save rides, GPS routes, garage and care records to a private Saddle folder in your Google Drive.",
@@ -506,7 +562,8 @@
       },
       "rideSection": "Navigation and calls",
       "turns": "Turn-by-turn on display",
-      "turnsHint": "Sends Google Maps directions to the display while you navigate.",
+      "turnsHint": "Sends turns from Saddle navigation and Google Maps to the display while you navigate.",
+      "turnsHintIos": "While you navigate in Saddle, the next turn appears on your display. iPhone does not let Saddle read Google Maps turns.",
       "caller": "Caller ID",
       "callerHint": "Shows who is calling on the display.",
       "callButtons": "Handlebar call control",
@@ -599,7 +656,12 @@
           "mileage": "Mileage",
           "temp": "Temperature"
         }
-      }
+      },
+      "nativeMusic": "Native cluster music screen",
+      "nativeMusicHint": "Sends track title, artist and playback progress to the cluster music screen instead of scrolling text. Experimental.",
+      "nativeMusicUnsupported": "Not supported on this vehicle model.",
+      "messageCounts": "Message and social alerts",
+      "messageCountsHint": "Sends unread SMS, WhatsApp, Messenger and Instagram counts and SMS sender names to the cluster. Message text is never read or stored."
     },
     "care": {
       "title": "Care",
@@ -897,6 +959,234 @@
       "battery": "Allow background activity",
       "batteryHint": "Turn off battery optimisation for Saddle so the phone does not stop the search.",
       "allow": "Allow"
+    },
+    "appSettings": {
+      "language": {
+        "title": "Language",
+        "hint": "Saddle follows your phone unless you pick a language here",
+        "system": "Phone language",
+        "english": "English",
+        "nepali": "नेपाली"
+      }
+    },
+    "crashAlert": {
+      "section": "Safety",
+      "title": "Crash alert",
+      "hintAndroid": "After a hard impact, asks if you are OK, then texts your contacts where you are",
+      "hintIos": "After a hard impact, asks if you are OK, then prepares a message to your contacts",
+      "contacts": "Emergency contacts, {count} of {max}",
+      "contactsEmpty": "No contacts yet. Without one, the alert only sounds on this phone",
+      "addContact": "Add contact",
+      "removeContact": "Remove {name}",
+      "test": "Test the alert",
+      "testHint": "A test runs the full countdown. Nobody is messaged or called",
+      "testBadge": "Test only. Nobody will be messaged",
+      "addTitle": "New emergency contact",
+      "nameLabel": "Name",
+      "numberLabel": "Phone number",
+      "nameRequired": "Enter a name",
+      "numberInvalid": "Enter a valid phone number",
+      "ok": "I am OK",
+      "alertTitle": "Crash detected",
+      "alertBody": "Tap I am OK if you are safe. Otherwise your contacts are told in {seconds} seconds",
+      "secondsLeft": "{seconds} seconds left",
+      "explain": {
+        "title": "Turn on crash alert",
+        "limits": "Crash alert is a best effort. It looks for a hard impact followed by the scooter stopping. It can miss a crash and it can raise a false alarm. It is not an emergency service and never replaces calling for help",
+        "androidWorks": "It checks your phone's motion only while the scooter is connected and moving. With the screen off it keeps working only while Saddle's background notification is showing, so turn on background search too",
+        "iosWorks": "It checks your phone's motion only while the scooter is connected and moving, and only while iPhone keeps Saddle running. iPhone can pause Saddle in the background, and the alert cannot light the screen over the lock screen. You get a notification instead",
+        "androidSends": "If you do not tap I am OK within 60 seconds, Saddle texts your contacts your last known position, once text message permission is allowed. Standard text rates may apply",
+        "iosSends": "If you do not tap I am OK within 60 seconds, Saddle prepares a message to your contacts with your last known position. iPhone does not let apps send texts on their own, so you tap send",
+        "noDial": "Saddle never dials an emergency number for you. After the countdown you can call a contact or the police yourself",
+        "confirm": "Turn on"
+      },
+      "access": {
+        "sms": "Allow text messages",
+        "smsHint": "Needed to text your contacts without opening another app",
+        "location": "Allow location",
+        "locationHint": "Needed to send where you are and to read speed from GPS",
+        "notification": "Allow notifications",
+        "notificationHint": "Needed to alert you when Saddle is in the background",
+        "allow": "Allow"
+      },
+      "notification": {
+        "title": "Crash detected",
+        "body": "Tap I am OK within {seconds} seconds or your contacts will be told",
+        "ended": "Countdown ended. Open Saddle to tell your contacts"
+      },
+      "sms": {
+        "body": "Saddle detected a possible crash and the rider has not answered. Last known position: {map_links}",
+        "noPosition": "not available"
+      },
+      "delivery": {
+        "pending": "Sending",
+        "sent": "Sent",
+        "permissionDenied": "Text permission is off",
+        "noSim": "No SIM card",
+        "noService": "No signal",
+        "failed": "Could not send"
+      },
+      "result": {
+        "testTitle": "Test finished",
+        "testBody": "The countdown ran out. Nobody was messaged or called",
+        "sendingTitle": "Texting your contacts",
+        "sendingBody": "Keep this screen open until it finishes",
+        "composeTitle": "Send the message",
+        "composeBody": "The message is ready. Tap send in the message window to tell your contacts",
+        "composeFailed": "The message window could not open. Call your contacts instead",
+        "noContactsTitle": "Nobody was told",
+        "noContactsBody": "No emergency contacts are saved. Call someone now",
+        "failedTitle": "Some messages did not go out",
+        "failedBody": "Call your contacts instead",
+        "sentTitle": "Your contacts were told",
+        "sentBody": "They have your last known position",
+        "compose": "Open message",
+        "call": "Call {name}",
+        "emergency": "Emergency numbers",
+        "police": "Police {number}",
+        "traffic": "Traffic police {number}",
+        "done": "Done",
+        "ambulance": "Ambulance {number}"
+      }
+    },
+    "clusterControl": {
+      "title": "Cluster display",
+      "experimental": "Experimental",
+      "find": "Find my vehicle",
+      "findHint": "Triggers the vehicle indicator chime while within Bluetooth range.",
+      "findOffline": "Connect to your vehicle over Bluetooth to use Find my vehicle.",
+      "findSent": "Signal sent to the vehicle.",
+      "cutoff": "Auto turn-signal cut-off",
+      "cutoffOn": "On",
+      "cutoffOff": "Off",
+      "chooseCutoff": "Choose your auto turn-signal cut-off setting above before adjusting brightness. Both settings are sent together.",
+      "brightness": "Cluster brightness",
+      "brightnessHint": "Sent only when you move the slider. Experimental — not yet verified on all clusters.",
+      "brightnessOffline": "Connect to your vehicle over Bluetooth to adjust brightness.",
+      "level": "Level {} of {}"
+    },
+    "vehicleStatus": {
+      "title": "Vehicle status",
+      "resetSession": "Reset session",
+      "retry": "Retry",
+      "cardTitle": "Vehicle status",
+      "cardLive": "Live readings from cluster",
+      "cardLastKnown": "Last known readings",
+      "cardWaiting": "Connected, waiting for data",
+      "cardOffline": "Connect to view live readings",
+      "view": {
+        "live": {
+          "title": "Live readings"
+        },
+        "lastKnown": {
+          "title": "Last known readings",
+          "message": "Vehicle disconnected. Showing the last readings from this session."
+        },
+        "waiting": {
+          "title": "Waiting for cluster data",
+          "message": "Connected to the vehicle. Readings will appear as soon as the cluster sends them."
+        },
+        "unavailable": {
+          "title": "Vehicle not connected",
+          "message": "Connect to your vehicle over Bluetooth to view live telemetry, health and trip readings."
+        },
+        "unsupported": {
+          "title": "No status readings for this model",
+          "message": "This vehicle model does not report extra status readings over Bluetooth."
+        }
+      },
+      "live": {
+        "title": "Live",
+        "speed": "Speed",
+        "rpm": "RPM",
+        "gear": "Gear",
+        "rideMode": "Ride mode",
+        "rideModeValue": "Mode {}",
+        "throttle": "Throttle",
+        "lean": "Lean angle",
+        "maxLean": "Max lean",
+        "instantMileage": "Instant mileage",
+        "averageMileage": "Average mileage"
+      },
+      "health": {
+        "title": "Health",
+        "noWarnings": "No active warnings reported.",
+        "warningPrefix": "Warning: {}",
+        "indicatorPrefix": "Indicator: {}",
+        "service": "Service due",
+        "mil": "Engine warning code",
+        "codeValue": "Code {}",
+        "engineTemp": "Engine temp",
+        "intakeTemp": "Intake temp",
+        "battery": "Battery",
+        "engineLoad": "Engine load",
+        "runTime": "Run time",
+        "rawNote": "Fault codes and raw cluster readings are shown as reported without unverified decoding.",
+        "warnings": {
+          "sideStand": "Side stand down",
+          "killSwitch": "Kill switch active",
+          "neutral": "Neutral",
+          "highBeam": "High beam",
+          "engineLamp": "Engine warning lamp",
+          "absLamp": "ABS warning lamp",
+          "lowFuel": "Low fuel"
+        }
+      },
+      "tyres": {
+        "title": "Tyres",
+        "front": "Front",
+        "rear": "Rear",
+        "pressure": "Pressure (raw)",
+        "temperature": "Temperature",
+        "sensorBattery": "Sensor battery",
+        "unitNote": "Tyre pressure unit is not confirmed on hardware and is shown as the raw cluster value."
+      },
+      "trips": {
+        "title": "Trips",
+        "meter": "Trip meter",
+        "a": "Trip A",
+        "b": "Trip B",
+        "distance": "Trip distance",
+        "time": "Trip time",
+        "average": "Average speed",
+        "top": "Top speed",
+        "fuel": "Fuel used",
+        "mileage": "Trip mileage",
+        "unitNote": "Trip values are shown as reported by the cluster."
+      },
+      "track": {
+        "title": "Track",
+        "zeroToSixty": "0–60 km/h",
+        "lastLap": "Last lap",
+        "bestLap": "Best lap",
+        "raceTop": "Race top speed",
+        "raceAverage": "Race average",
+        "laps": "Session laps",
+        "noLaps": "No laps recorded in this session yet.",
+        "lapNumber": "Lap {}",
+        "lapTime": "{}:{}.{}",
+        "fastest": "Fastest",
+        "lapSpoken": "Lap {}, {} {}",
+        "lapNote": "Repeated frames for the same lap are counted once.",
+        "personalBests": "Personal bests",
+        "personalBestsHint": "Saved locally on this device for this vehicle."
+      },
+      "duration": {
+        "hoursMinutes": "{} h {} m",
+        "minutesSeconds": "{} m {} s",
+        "seconds": "{} s"
+      },
+      "units": {
+        "kmh": "km/h",
+        "rpm": "rpm",
+        "percent": "%",
+        "degrees": "°",
+        "kmpl": "km/L",
+        "celsius": "°C",
+        "volts": "V",
+        "km": "km",
+        "seconds": "s"
+      }
     }
   }
 }

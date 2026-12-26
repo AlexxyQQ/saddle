@@ -8,7 +8,6 @@ abstract final class RideMarker {
     if (!activity.recording) {
       return '';
     }
-    // A space, not a hyphen: the display cannot show punctuation.
     return activity.location.recorded ? '$recording $location' : recording;
   }
 

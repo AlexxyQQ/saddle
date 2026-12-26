@@ -113,10 +113,15 @@ class DashboardScreen extends StatelessWidget {
             ?slots?.notice,
             Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [?slots?.missedRide, const DashboardNavigationCard()],
+              children: [
+                ?slots?.missedRide,
+                ?slots?.navigation,
+                const DashboardNavigationCard(),
+              ],
             ),
             const DashboardWeatherCard(),
             DashboardCards(state: state, care: slots?.care),
+            ?slots?.vehicleStatus,
             DashboardControls(state: state, pill: false),
           ],
         ),

@@ -12,12 +12,16 @@ import 'package:saddle/core/services/vehicle/domain/entities/garage.dart';
 import 'package:saddle/core/services/vehicle/domain/entities/garage_bike.dart';
 import 'package:saddle/core/services/vehicle/domain/entities/vehicle_profile.dart';
 import 'package:saddle/core/services/vehicle/domain/enums/vehicle_model.dart';
+import 'package:saddle/features/vehicle_settings/domain/entities/cluster_control_info.dart';
 import 'package:saddle/features/vehicle_settings/domain/entities/vehicle_display_info.dart';
 import 'package:saddle/features/vehicle_settings/domain/entities/vehicle_settings.dart';
+import 'package:saddle/features/vehicle_settings/presentation/bloc/cluster_control_cubit.dart';
 import 'package:saddle/features/vehicle_settings/presentation/bloc/garage_bloc.dart';
 import 'package:saddle/features/vehicle_settings/presentation/bloc/vehicle_settings_bloc.dart';
 import 'package:saddle/features/vehicle_settings/presentation/enums/vehicle_settings_status.dart';
 import 'package:saddle/features/vehicle_settings/presentation/views/screens/vehicle_settings_screen.dart';
+import 'package:saddle/features/vehicle_settings/presentation/views/widgets/cluster_control_widgets.dart';
+import 'package:saddle/features/vehicle_settings/presentation/views/widgets/widgets_exports.dart';
 
 import '../../helpers/test_app.dart';
 
@@ -26,6 +30,9 @@ class _Bloc extends MockBloc<VehicleSettingsEvent, VehicleSettingsState>
 
 class _GarageBloc extends MockBloc<GarageEvent, GarageState>
     implements GarageBloc {}
+
+class _ClusterCubit extends MockCubit<ClusterControlState>
+    implements ClusterControlCubit {}
 
 void main() {
   setUpAll(loadTestTranslations);
@@ -50,6 +57,8 @@ void main() {
     WidgetTester tester,
     VehicleSettingsState state, {
     _GarageBloc? garageBloc,
+    _ClusterCubit? clusterCubit,
+    TargetPlatform? platform,
   }) async {
     tester.view.physicalSize = const Size(320, 568);
     tester.view.devicePixelRatio = 1;
@@ -60,9 +69,21 @@ void main() {
       const Stream<VehicleSettingsState>.empty(),
       initialState: state,
     );
+    final screen = clusterCubit == null
+        ? const VehicleSettingsScreen()
+        : VehicleSettingsSlots(
+            clusterControl: BlocProvider<ClusterControlCubit>.value(
+              value: clusterCubit,
+              child: const Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [FindVehicleButton(), VehicleBrightnessTile()],
+              ),
+            ),
+            child: const VehicleSettingsScreen(),
+          );
     await tester.pumpWidget(
       MaterialApp(
-        theme: AppTheme.light,
+        theme: AppTheme.light.copyWith(platform: platform),
         home: MediaQuery(
           data: const MediaQueryData(textScaler: TextScaler.linear(2)),
           child: MultiBlocProvider(
@@ -72,7 +93,7 @@ void main() {
                 value: garageBloc ?? (_GarageBloc()..stub(garage)),
               ),
             ],
-            child: const VehicleSettingsScreen(),
+            child: screen,
           ),
         ),
       ),
@@ -169,6 +190,27 @@ void main() {
     final sendButton = find.byKey(const Key('vehicle_settings_send'));
     await reveal(tester, sendButton);
     expect(tester.widget<SaddleButton>(sendButton).onPressed, isNull);
+  });
+
+  testWidgets('the turns switch is shown on iOS and says what it does', (
+    tester,
+  ) async {
+    final bloc = await pump(
+      tester,
+      const VehicleSettingsState(
+        status: VehicleSettingsStatus.ready,
+        settings: VehicleSettings(vehicleName: 'LCD'),
+      ),
+      platform: TargetPlatform.iOS,
+    );
+    final toggle = find.byKey(const Key('vehicle_settings_turns_switch'));
+    await reveal(tester, toggle);
+    expect(
+      find.textContaining('iPhone does not let Saddle read Google Maps'),
+      findsOneWidget,
+    );
+    await tester.tapAt(tester.getTopRight(toggle) + const Offset(-24, 24));
+    verify(() => bloc.add(const VehicleSettingsTurnsToggled(false))).called(1);
   });
 
   testWidgets('ride assist switches and the reject message', (tester) async {
@@ -357,6 +399,108 @@ void main() {
     );
     expect(find.byKey(const Key('vehicle_profile_prompt')), findsNothing);
   });
+
+  testWidgets(
+    'native music switch and Android-only message counts switch follow platform and model',
+    (tester) async {
+      final androidBloc = await pump(
+        tester,
+        const VehicleSettingsState(
+          status: VehicleSettingsStatus.ready,
+          settings: VehicleSettings(vehicleName: 'LCD'),
+          info: VehicleDisplayInfo(
+            model: VehicleModel.jupiterU279,
+            connected: true,
+          ),
+        ),
+        platform: TargetPlatform.android,
+      );
+      final music = find.byKey(
+        const Key('vehicle_settings_native_music_switch'),
+      );
+      await reveal(tester, music);
+      await tester.tapAt(tester.getTopRight(music) + const Offset(-24, 24));
+      verify(
+        () => androidBloc.add(const VehicleSettingsNativeMusicToggled(true)),
+      ).called(1);
+
+      final counts = find.byKey(
+        const Key('vehicle_settings_message_counts_switch'),
+      );
+      await reveal(tester, counts);
+      await tester.tapAt(tester.getTopRight(counts) + const Offset(-24, 24));
+      verify(
+        () => androidBloc.add(const VehicleSettingsMessageCountsToggled(true)),
+      ).called(1);
+
+      await pump(
+        tester,
+        const VehicleSettingsState(
+          status: VehicleSettingsStatus.ready,
+          settings: VehicleSettings(vehicleName: 'LCD'),
+          info: VehicleDisplayInfo(
+            model: VehicleModel.jupiterU279,
+            connected: true,
+          ),
+        ),
+        platform: TargetPlatform.iOS,
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const Key('vehicle_settings_message_counts_switch')),
+        findsNothing,
+      );
+    },
+  );
+
+  testWidgets(
+    'cluster control slot renders Find my vehicle and locks brightness until cutoff is chosen',
+    (tester) async {
+      final cubit = _ClusterCubit();
+      when(() => cubit.findMe()).thenAnswer((_) async {});
+      when(
+        () => cubit.setTurnSignalCutoff(enabled: any(named: 'enabled')),
+      ).thenAnswer((_) async {});
+      when(
+        () => cubit.setBrightness(level: any(named: 'level')),
+      ).thenAnswer((_) async {});
+      whenListen(
+        cubit,
+        const Stream<ClusterControlState>.empty(),
+        initialState: const ClusterControlState(
+          info: ClusterControlInfo(
+            model: VehicleModel.jupiterU279,
+            connected: true,
+          ),
+        ),
+      );
+      await pump(
+        tester,
+        const VehicleSettingsState(
+          status: VehicleSettingsStatus.ready,
+          settings: VehicleSettings(vehicleName: 'LCD'),
+          info: VehicleDisplayInfo(
+            model: VehicleModel.jupiterU279,
+            connected: true,
+          ),
+        ),
+        clusterCubit: cubit,
+      );
+      final findButton = find.byKey(const Key(FindVehicleButton.buttonId));
+      await reveal(tester, findButton);
+      await tester.tap(findButton);
+      verify(() => cubit.findMe()).called(1);
+
+      final slider = find.byKey(const Key(VehicleBrightnessTile.sliderId));
+      await reveal(tester, slider);
+      expect(tester.widget<Slider>(slider).onChanged, isNull);
+
+      final cutoffOn = find.byKey(const Key(VehicleBrightnessTile.cutoffOnId));
+      await reveal(tester, cutoffOn);
+      await tester.tap(cutoffOn);
+      verify(() => cubit.setTurnSignalCutoff(enabled: true)).called(1);
+    },
+  );
 }
 
 extension on _GarageBloc {
