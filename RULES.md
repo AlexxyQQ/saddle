@@ -531,8 +531,8 @@ debugPrint(response.headers.toString()) // ✗ may contain Authorization
   `GoogleService-Info.plist`, API keys, tokens. Android release builds fail closed when
   `android/key.properties` is missing (`-Pallow-debug-signing=true` for local profiling only).
   See [`SECURITY.md`](SECURITY.md).
-- Placeholder `YOUR_*` Firebase config is skipped with a warning at dev startup so iOS does not
-  crash natively; `scripts/build_and_publish.sh` blocks placeholder Firebase config in releases.
+- Placeholder `YOUR_*` Firebase config is skipped with a warning at startup by `FirebaseSetup` so iOS does not
+  crash natively; Saddle ships without Firebase (`scripts/build_and_publish.sh` seeds missing placeholder files via `scripts/firebase_init.sh`).
 - Pass `skipAuth: true` on `IApiClient` calls for unauthenticated/public endpoints and `cancelToken`
   when in-flight requests should cancel on disposal.
 - Tokens go in `ISecureStore`; non-secret settings in `IPreferencesStore`. Never put a token in

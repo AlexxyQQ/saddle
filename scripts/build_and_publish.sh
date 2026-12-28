@@ -81,17 +81,6 @@ if [ "$SKIP_IOS" = 0 ]; then
   command -v zip >/dev/null 2>&1 || die "zip is not on PATH"
 fi
 
-# Fail closed: a release must never ship the placeholder Firebase config that
-# scripts/firebase_init.sh creates. Run `flutterfire configure` first.
-for f in \
-  android/app/google-services.json \
-  ios/Runner/GoogleService-Info.plist \
-  firebase.json \
-  lib/config/firebase/firebase_options.dart; do
-  [ -f "$f" ] || die "$f is missing (run 'flutterfire configure'; never ship placeholder Firebase config)"
-  ! grep -q 'YOUR_' "$f" || die "$f still contains YOUR_ placeholders (run 'flutterfire configure')"
-done
-
 # The release tag must point at exactly what was built: clean tree, HEAD on the remote.
 [ -z "$(git status --porcelain)" ] || die "Working tree is not clean; commit or stash changes before releasing"
 RELEASE_SHA="$(git rev-parse HEAD)"
@@ -112,6 +101,10 @@ if [ "$DRY_RUN" = 1 ]; then
   echo "Dry run complete — all prerequisites look good."
   exit 0
 fi
+
+# Saddle ships without a Firebase project (FirebaseSetup skips YOUR_* placeholders).
+# Seed any missing git-ignored placeholder files so Gradle/Xcode plugins can build.
+bash scripts/firebase_init.sh
 
 echo ""
 echo "==> Running code generation..."
