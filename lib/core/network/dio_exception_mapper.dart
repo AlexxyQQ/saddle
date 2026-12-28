@@ -61,6 +61,7 @@ AppException mapStatusCode({
     401 => UnauthorizedException(debugMessage: debugMessage, cause: cause),
     403 => ForbiddenException(debugMessage: debugMessage, cause: cause),
     404 => NotFoundException(debugMessage: debugMessage, cause: cause),
+    408 => RequestTimeoutException(debugMessage: debugMessage, cause: cause),
     _ => ServerException(
       statusCode: statusCode,
       serverMessage: statusCode >= 400 && statusCode < 500

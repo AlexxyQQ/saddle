@@ -89,6 +89,10 @@ class VehicleClusterControl implements IClusterControl {
         _changes.add(null);
       });
 
+  @override
+  @disposeMethod
+  Future<void> dispose() => _changes.close();
+
   Future<void> _write({required int level, required bool cutoff}) async {
     if (!_link.currentStatus.isConnected) {
       throw const BluetoothException(

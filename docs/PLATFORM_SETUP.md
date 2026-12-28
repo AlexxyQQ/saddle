@@ -58,8 +58,9 @@ user-installed CAs (for Charles/mitmproxy). Certificate pinning can be added wit
 
 ### Release hardening
 
-See [`CODE_SIGNING.md`](CODE_SIGNING.md): real signing key, R8 minify + resource
-shrinking, Dart obfuscation with `--split-debug-info`. `android/gradle.properties`
+Release builds fail closed without `android/key.properties` (pass `-Pallow-debug-signing=true` only for
+local profiling; such builds cannot be published). See `android/app/build.gradle.kts`: real signing key,
+R8 minify + resource shrinking, Dart obfuscation with `--split-debug-info`. `android/gradle.properties`
 requests a 4 GB Gradle heap, which fits standard CI runners.
 
 ---
@@ -73,9 +74,9 @@ requests a 4 GB Gradle heap, which fits standard CI runners.
   background reconnect record its route (see ADR 0011).
 - `UIBackgroundModes` contains `bluetooth-central` (keeps the link to the vehicle display
   alive in the background), `location` (records the route with the screen off) and
-  `remote-notification` (FCM data/silent messages). `fetch` was removed (unused). Also enable
-  **Push Notifications** and **Background Modes → Uses Bluetooth LE accessories, Location
-  updates, Remote notifications** in Xcode → Signing & Capabilities.
+  `remote-notification` (FCM data/silent messages). `fetch` was removed (unused). The
+  unsigned, sideloaded IPA is re-signed on install, so there is no Push Notifications
+  capability to enable in Xcode; remote push works only in signed builds.
 - `NSLocalNetworkUsageDescription` was removed (the app doesn't browse the local network).
 - App Transport Security stays at its strict default (no `NSAllowsArbitraryLoads`).
 
@@ -157,7 +158,7 @@ The app can run as a guest inside [LiveContainer](https://github.com/LiveContain
 
 ### Sideloading
 
-Use the `ios-unsigned` Codemagic workflow (see `CI_CD.md`): it builds a release `.ipa`, which
+Run `bash scripts/build_and_publish.sh` on a Mac: it builds an unsigned release `.ipa`, which
 AltStore, SideStore, Sideloadly or LiveContainer re-sign on install. Debug builds don't launch
 on a device without a debugger attached, so always sideload a release build. A free Apple ID
 re-signs with a new bundle id, which changes nothing in the app (no App Groups or shared

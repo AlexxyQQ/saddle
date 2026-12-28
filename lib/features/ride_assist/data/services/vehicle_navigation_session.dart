@@ -100,12 +100,14 @@ class VehicleNavigationSession
     _notices = _repository.notices().listen(
       _onNotice,
       onError: (Object error, StackTrace stack) {
-        _steps.addError(
-          error is AppException
-              ? mapExceptionToFailure(error)
-              : const Failure.unknown(),
-          stack,
-        );
+        if (!_steps.isClosed) {
+          _steps.addError(
+            error is AppException
+                ? mapExceptionToFailure(error)
+                : const Failure.unknown(),
+            stack,
+          );
+        }
         AppLogger.warning(
           'Navigation notices failed',
           error: error,
@@ -113,7 +115,14 @@ class VehicleNavigationSession
         );
       },
     );
-    _callChanges = _calls.changes.listen(_onCallState);
+    _callChanges = _calls.changes.listen(
+      _onCallState,
+      onError: (Object error, StackTrace stack) => AppLogger.warning(
+        'Call state stream failed',
+        error: error,
+        stackTrace: stack,
+      ),
+    );
   }
 
   @override
@@ -126,6 +135,13 @@ class VehicleNavigationSession
     _callChanges = null;
     await notices;
     await calls;
+  }
+
+  @override
+  @disposeMethod
+  Future<void> dispose() async {
+    await stop();
+    await _steps.close();
   }
 
   @override
@@ -184,7 +200,9 @@ class VehicleNavigationSession
     _key = key;
     final seq = ++_seq;
     _step = step;
-    _steps.add(step);
+    if (!_steps.isClosed) {
+      _steps.add(step);
+    }
     if (!_readSettings().showTurns) {
       _navigation.update(active: false);
       return;
@@ -221,7 +239,9 @@ class VehicleNavigationSession
       _step = null;
       _sentAt = null;
       _lastSent = null;
-      _steps.add(null);
+      if (!_steps.isClosed) {
+        _steps.add(null);
+      }
       final wasActive = _navigation.active;
       _navigation.update(active: false);
       if (!wasActive || !_connected || _held) {
@@ -265,7 +285,10 @@ class VehicleNavigationSession
   }
 
   void _scheduleKeepAlive() {
-    if (_keepAlive != null || _step == null || !_readSettings().showTurns) {
+    if (_notices == null ||
+        _keepAlive != null ||
+        _step == null ||
+        !_readSettings().showTurns) {
       return;
     }
     final every = _resend;

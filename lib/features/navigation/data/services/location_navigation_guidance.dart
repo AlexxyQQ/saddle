@@ -115,8 +115,17 @@ class LocationNavigationGuidance implements INavigationGuidance {
     _destination = null;
     _published = null;
     _rerouting = false;
-    _state.add(const GuidanceSnapshot());
+    if (!_state.isClosed) {
+      _state.add(const GuidanceSnapshot());
+    }
     await _end();
+  }
+
+  @override
+  @disposeMethod
+  Future<void> dispose() async {
+    await stop();
+    await _state.close();
   }
 
   void _open() {
@@ -222,10 +231,10 @@ class LocationNavigationGuidance implements INavigationGuidance {
     final result = await _repository.planRoute(
       params: PlanRouteParams(from: position, to: destination.point),
     );
-    _rerouting = false;
     if (generation != _generation) {
       return;
     }
+    _rerouting = false;
     await result.fold(
       (failure) async {
         _throttle.failed(now: _now);
@@ -279,6 +288,9 @@ class LocationNavigationGuidance implements INavigationGuidance {
     try {
       await _display.guide(step: step);
     } on Object catch (error, stack) {
+      if (_published == key) {
+        _published = null;
+      }
       AppLogger.warning(
         'Navigation step not shown',
         error: error,
@@ -313,6 +325,9 @@ class LocationNavigationGuidance implements INavigationGuidance {
   }
 
   void _emit({GuidanceStatus? status, NavStep? step, GeoPoint? position}) {
+    if (_state.isClosed) {
+      return;
+    }
     final before = _state.value;
     _state.add(
       GuidanceSnapshot(

@@ -22,6 +22,9 @@ analyzer:
     - "**/*.mocks.dart" # mockito
     - lib/config/constants/gen/** # flutter_gen + locale keys
     - build/** # Build output (e.g. SwiftPM checkouts of plugin sources)
+    - android/**
+    - ios/**
+    - flutter_all_template/** # Generated template code (flutter_all_template package)
 
 # The spacing rules push `flutter_screenutil` extensions (`16.allPadding`,
 # `8.verticalGap`), which the app does not ship.
@@ -39,6 +42,7 @@ linter:
   # `// ignore: rule_name` or globally here.
   rules:
     # === STYLE & CONSISTENCY ===
+    prefer_initializing_formals: false # RULES.md §2 requires public named params with private fields initialized in the initializer list.
     prefer_relative_imports: true
     avoid_print: true # Disallows using print(), prefer logger.
     prefer_single_quotes: true # Enforces single quotes for strings.

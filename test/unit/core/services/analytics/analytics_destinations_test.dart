@@ -3,10 +3,13 @@ import 'dart:convert';
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:saddle/core/services/analytics/data/destinations/api_analytics_destination.dart';
+import 'package:saddle/core/services/analytics/data/destinations/local_analytics_destination.dart';
 import 'package:saddle/core/services/analytics/domain/analytics_event.dart';
+import 'package:saddle/core/services/analytics/domain/analytics_rejected_exception.dart';
 import 'package:saddle/core/services/analytics/domain/enums/analytics_event_type.dart';
 
 import '../../network/helpers/fake_http_adapter.dart';
+import 'helpers/in_memory_analytics_storage.dart';
 
 final _event = AnalyticsEvent(
   id: 'e1',
@@ -70,10 +73,65 @@ void main() {
       expect(destination.send(events: [_event]), throwsA(isA<DioException>()));
     });
 
+    test('a non-retryable 4xx is reported as rejected', () {
+      adapter.handler = (_) async => jsonBody(null, 400);
+
+      expect(
+        destination.send(events: [_event]),
+        throwsA(
+          isA<AnalyticsRejectedException>().having(
+            (e) => e.statusCode,
+            'statusCode',
+            400,
+          ),
+        ),
+      );
+    });
+
+    test('408, 429 and 5xx stay retryable', () async {
+      for (final status in [408, 429, 500, 503]) {
+        adapter.handler = (_) async => jsonBody(null, status);
+        await expectLater(
+          destination.send(events: [_event]),
+          throwsA(isA<DioException>()),
+          reason: 'HTTP $status',
+        );
+      }
+    });
+
     test('sends nothing for an empty batch', () async {
       await destination.send(events: const []);
 
       expect(adapter.requests, isEmpty);
+    });
+  });
+
+  group('LocalAnalyticsDestination', () {
+    late InMemoryAnalyticsStorage storage;
+    late LocalAnalyticsDestination local;
+
+    setUp(() {
+      storage = InMemoryAnalyticsStorage();
+      local = LocalAnalyticsDestination(storage: storage);
+    });
+
+    test('logout clears the previous user\'s history', () async {
+      await local.setUserId(userId: 'user-1');
+      await local.send(events: [_event]);
+      expect(storage.values, isNotEmpty);
+
+      await local.setUserId(userId: null);
+
+      expect(storage.values, isEmpty);
+    });
+
+    test('anonymous history survives signing in and re-announcing', () async {
+      await local.setUserId(userId: null);
+      await local.send(events: [_event]);
+      await local.setUserId(userId: 'user-1');
+      await local.setUserId(userId: 'user-1');
+
+      expect(storage.values, isNotEmpty);
     });
   });
 }

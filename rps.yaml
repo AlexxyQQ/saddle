@@ -14,14 +14,14 @@ scripts:
   get: flutter pub get
   reset: flutter clean ; flutter pub get ; rps gen
   fix: dart fix --apply
-  format: dart format lib test
+  format: dart format lib test tool
   analyze: flutter analyze ; dart run custom_lint
   test: flutter test --coverage
   # Everything CI checks, in the same order (run before pushing).
   lint:comments: dart run tool/comment_lint.dart
   lint:rules: dart run tool/rule_lint.dart
   lint: rps lint:comments ; rps lint:rules
-  check: rps lint ; rps gen ; dart format --output=none --set-exit-if-changed lib test ; flutter analyze ; flutter test
+  check: rps lint ; rps gen ; dart format --output=none --set-exit-if-changed lib test tool ; flutter analyze ; dart run custom_lint ; flutter test
 
   #============================================================
   # 🧬 Code Generation (generated files are git-ignored)
@@ -31,7 +31,7 @@ scripts:
   # Create the git-ignored Firebase config from the tracked *.example files (never overwrites)
   firebase:init: bash scripts/firebase_init.sh
   gen:changed: dart run tool/build_changed.dart
-  gen:keys: dart run easy_localization:generate -S assets/translations -s en-GB.json -f keys -O lib/config/constants/gen -o locale_keys.g.dart
+  gen:keys: dart run easy_localization:generate -S assets/translations -s en-GB.json -f keys -O lib/config/constants/gen -o locale_keys.g.dart ; dart format lib/config/constants/gen
   watch: rps gen:keys ; dart run build_runner watch --delete-conflicting-outputs
   icons: dart run splash_master create ; dart run icons_launcher:create
 
@@ -49,6 +49,7 @@ scripts:
   # 📦 Local builds (per flavor)
   #============================================================
   build:
+    publish: bash scripts/build_and_publish.sh
     apk:
       dev: flutter build apk --release --obfuscate --split-debug-info=build/symbols/dev --dart-define-from-file=env/dev.json
       staging: flutter build apk --release --obfuscate --split-debug-info=build/symbols/staging --dart-define-from-file=env/staging.json

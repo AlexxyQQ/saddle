@@ -80,6 +80,9 @@ class _Display implements INavigationSession {
   Future<void> stop() async {}
 
   @override
+  Future<void> dispose() async {}
+
+  @override
   Future<void> guide({required NavStep step}) async => steps.add(step);
 
   @override
@@ -373,6 +376,75 @@ void main() {
         expect(location.opens, 2);
       });
     });
+
+    test(
+      'stale reroute finishing after restart does not clear active reroute',
+      () {
+        run((async, g) {
+          final firstReply = Completer<Either<Failure, NavRoute>>();
+          final secondReply = Completer<Either<Failure, NavRoute>>();
+          final repo = _QueuedRepository([firstReply, secondReply]);
+          final other = LocationNavigationGuidance(
+            location: location,
+            repository: repo,
+            display: display,
+            clock: () =>
+                DateTime.fromMillisecondsSinceEpoch(0).add(async.elapsed),
+          );
+          void drift() {
+            for (var i = 0; i < 4; i++) {
+              async.elapse(const Duration(seconds: 2));
+              fix(async, index: 3, lonOffset: 0.0008);
+            }
+          }
+
+          unawaited(other.start(params: params()));
+          async.flushMicrotasks();
+          drift();
+          expect(repo.requests, hasLength(1));
+
+          unawaited(other.start(params: params()));
+          async.flushMicrotasks();
+          drift();
+          expect(repo.requests, hasLength(2));
+          expect(other.current.status, GuidanceStatus.rerouting);
+
+          firstReply.complete(Right(TestRoutes.meridian()));
+          async.flushMicrotasks();
+          expect(other.current.status, GuidanceStatus.rerouting);
+
+          drift();
+          expect(repo.requests, hasLength(2));
+
+          secondReply.complete(Right(TestRoutes.meridian()));
+          async.flushMicrotasks();
+          expect(other.current.status, GuidanceStatus.guiding);
+          unawaited(other.stop());
+          async.flushMicrotasks();
+        });
+      },
+    );
+  });
+
+  test('a failed guide send is retried on the next fix with the same step', () {
+    run((async, g) {
+      final flaky = _FlakyDisplay()..failNext = true;
+      final other = LocationNavigationGuidance(
+        location: location,
+        repository: repository,
+        display: flaky,
+        clock: () => DateTime.fromMillisecondsSinceEpoch(0).add(async.elapsed),
+      );
+      unawaited(other.start(params: params()));
+      async.flushMicrotasks();
+      expect(flaky.steps, isEmpty);
+
+      flaky.failNext = false;
+      fix(async, index: 0);
+      expect(flaky.steps, hasLength(1));
+      unawaited(other.stop());
+      async.flushMicrotasks();
+    });
   });
 }
 
@@ -385,5 +457,30 @@ class _SlowRepository extends _Repository {
   ResultFuture<NavRoute> planRoute({required PlanRouteParams params}) {
     requests.add(params);
     return reply.future;
+  }
+}
+
+class _QueuedRepository extends _Repository {
+  _QueuedRepository(this.replies);
+
+  final List<Completer<Either<Failure, NavRoute>>> replies;
+  var _index = 0;
+
+  @override
+  ResultFuture<NavRoute> planRoute({required PlanRouteParams params}) {
+    requests.add(params);
+    return replies[_index++].future;
+  }
+}
+
+class _FlakyDisplay extends _Display {
+  bool failNext = false;
+
+  @override
+  Future<void> guide({required NavStep step}) async {
+    if (failNext) {
+      throw StateError('ble');
+    }
+    await super.guide(step: step);
   }
 }

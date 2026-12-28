@@ -1,17 +1,28 @@
-# Gitleaks configuration: default rules + allowlist for template placeholders.
+# Gitleaks configuration: default rules + allowlists for placeholders.
 title = "saddle gitleaks config"
 
 [extend]
 useDefault = true
 
-[allowlist]
-description = "Template placeholders and example files that contain no real secrets"
+# Files that never contain real secrets. Anchored so only these exact paths match.
+[[allowlists]]
+description = "Lockfile and tracked example files"
+paths = [
+  '''^pubspec\.lock$''',
+  '''^env/[^/]+\.example\.json$''',
+]
+
+# Placeholder values are only tolerated in example/docs files, never in real
+# source or config, so a leftover YOUR_* in a live file is still reported.
+[[allowlists]]
+description = "Placeholders in example and documentation files"
+condition = "AND" # regex AND path must both match (default is OR)
 regexes = [
   '''YOUR_[A-Z0-9_]+''',
   '''CHANGE_ME''',
 ]
 paths = [
-  '''env/.*\.example\.json''',
-  '''android/key\.properties\.example''',
-  '''pubspec\.lock''',
+  '''\.example(\.[a-z]+)?$''',
+  '''^docs/.*\.md$''',
+  '''^[A-Z_]+\.md$''',
 ]

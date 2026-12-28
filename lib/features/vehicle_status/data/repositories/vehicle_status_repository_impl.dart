@@ -50,7 +50,15 @@ class VehicleStatusRepositoryImpl implements IVehicleStatusRepository {
   );
 
   @override
-  ResultFuture<void> resetSession() => guard(() async => _resets.add(null));
+  ResultFuture<void> resetSession() => guard(() async {
+    if (!_resets.isClosed) {
+      _resets.add(null);
+    }
+  });
+
+  @override
+  @disposeMethod
+  Future<void> dispose() => _resets.close();
 
   Stream<VehicleStatus> _watchBike(String? address) {
     final session = StatusSession(

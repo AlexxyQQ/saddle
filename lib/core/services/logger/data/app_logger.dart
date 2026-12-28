@@ -7,9 +7,10 @@ export '../domain/logger_service.dart';
 export 'log_sinks.dart' show ICrashReporter, LogLevel, NoopCrashReporter;
 
 abstract final class AppLogger {
+  static final ILoggerService _fallback = LoggerService.platformDefault();
+
   static ILoggerService get service =>
-      Zone.current[AppLogger] as ILoggerService? ??
-      LoggerService.platformDefault();
+      Zone.current[AppLogger] as ILoggerService? ?? _fallback;
 
   static T runWith<T>({
     required ILoggerService logger,

@@ -4,6 +4,7 @@ import 'package:injectable/injectable.dart';
 import '../error/app_exception.dart';
 import 'api_client.dart';
 import 'dio_exception_mapper.dart';
+import 'network_constants.dart';
 
 @LazySingleton(as: IApiClient)
 class DioApiClient implements IApiClient {
@@ -17,7 +18,17 @@ class DioApiClient implements IApiClient {
     required JsonDecoder<T> decode,
     Map<String, Object?>? query,
     Map<String, String>? headers,
-  }) => _request('GET', path, decode, query: query, headers: headers);
+    bool skipAuth = false,
+    CancelToken? cancelToken,
+  }) => _request(
+    'GET',
+    path,
+    decode,
+    query: query,
+    headers: headers,
+    skipAuth: skipAuth,
+    cancelToken: cancelToken,
+  );
 
   @override
   Future<T> post<T>(
@@ -26,6 +37,8 @@ class DioApiClient implements IApiClient {
     Object? body,
     Map<String, Object?>? query,
     Map<String, String>? headers,
+    bool skipAuth = false,
+    CancelToken? cancelToken,
   }) => _request(
     'POST',
     path,
@@ -33,6 +46,8 @@ class DioApiClient implements IApiClient {
     body: body,
     query: query,
     headers: headers,
+    skipAuth: skipAuth,
+    cancelToken: cancelToken,
   );
 
   @override
@@ -42,8 +57,18 @@ class DioApiClient implements IApiClient {
     Object? body,
     Map<String, Object?>? query,
     Map<String, String>? headers,
-  }) =>
-      _request('PUT', path, decode, body: body, query: query, headers: headers);
+    bool skipAuth = false,
+    CancelToken? cancelToken,
+  }) => _request(
+    'PUT',
+    path,
+    decode,
+    body: body,
+    query: query,
+    headers: headers,
+    skipAuth: skipAuth,
+    cancelToken: cancelToken,
+  );
 
   @override
   Future<T> patch<T>(
@@ -52,6 +77,8 @@ class DioApiClient implements IApiClient {
     Object? body,
     Map<String, Object?>? query,
     Map<String, String>? headers,
+    bool skipAuth = false,
+    CancelToken? cancelToken,
   }) => _request(
     'PATCH',
     path,
@@ -59,6 +86,8 @@ class DioApiClient implements IApiClient {
     body: body,
     query: query,
     headers: headers,
+    skipAuth: skipAuth,
+    cancelToken: cancelToken,
   );
 
   @override
@@ -68,6 +97,8 @@ class DioApiClient implements IApiClient {
     Object? body,
     Map<String, Object?>? query,
     Map<String, String>? headers,
+    bool skipAuth = false,
+    CancelToken? cancelToken,
   }) => _request(
     'DELETE',
     path,
@@ -75,6 +106,8 @@ class DioApiClient implements IApiClient {
     body: body,
     query: query,
     headers: headers,
+    skipAuth: skipAuth,
+    cancelToken: cancelToken,
   );
 
   Future<T> _request<T>(
@@ -84,6 +117,8 @@ class DioApiClient implements IApiClient {
     Object? body,
     Map<String, Object?>? query,
     Map<String, String>? headers,
+    bool skipAuth = false,
+    CancelToken? cancelToken,
   }) async {
     final Response<Object?> response;
     try {
@@ -91,29 +126,30 @@ class DioApiClient implements IApiClient {
         path,
         data: body,
         queryParameters: query,
-        options: Options(method: method, headers: headers),
+        cancelToken: cancelToken,
+        options: Options(
+          method: method,
+          headers: headers,
+          extra: skipAuth ? const {RequestExtras.skipAuth: true} : null,
+        ),
       );
     } on DioException catch (e) {
       throw mapDioException(exception: e);
     }
 
-    final data = _normalise(response.data);
     try {
+      final data = response.data;
       return decode(data);
     } on AppException {
       rethrow;
-    } catch (e) {
-      throw ParseException(
-        debugMessage: 'Failed to decode $method $path (${e.runtimeType})',
-        cause: e,
+    } catch (e, s) {
+      Error.throwWithStackTrace(
+        ParseException(
+          debugMessage: 'Failed to decode $method $path (${e.runtimeType})',
+          cause: e,
+        ),
+        s,
       );
     }
-  }
-
-  static Object? _normalise(Object? data) {
-    if (data is String && data.trim().isEmpty) {
-      return null;
-    }
-    return data;
   }
 }

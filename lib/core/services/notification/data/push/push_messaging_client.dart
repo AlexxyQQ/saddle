@@ -12,6 +12,10 @@ abstract interface class IPushMessagingClient {
 
   Stream<RemoteMessage> get onMessage;
 
+  Stream<RemoteMessage> get onMessageOpenedApp;
+
+  Future<RemoteMessage?> getInitialMessage();
+
   Stream<String> get onTokenRefresh;
 
   void registerBackgroundHandler({required BackgroundMessageHandler handler});
@@ -43,14 +47,26 @@ class FirebasePushMessagingClient implements IPushMessagingClient {
   }
 
   @override
-  Stream<RemoteMessage> get onMessage => FirebaseSetup.isReady
-      ? FirebaseMessaging.onMessage
-      : const Stream<RemoteMessage>.empty();
+  Stream<RemoteMessage> get onMessage =>
+      _whenReady(() => FirebaseMessaging.onMessage);
 
   @override
-  Stream<String> get onTokenRefresh => FirebaseSetup.isReady
-      ? _messaging.onTokenRefresh
-      : const Stream<String>.empty();
+  Stream<RemoteMessage> get onMessageOpenedApp =>
+      _whenReady(() => FirebaseMessaging.onMessageOpenedApp);
+
+  @override
+  Future<RemoteMessage?> getInitialMessage() async =>
+      FirebaseSetup.isReady ? _messaging.getInitialMessage() : null;
+
+  @override
+  Stream<String> get onTokenRefresh =>
+      _whenReady(() => _messaging.onTokenRefresh);
+
+  Stream<T> _whenReady<T>(Stream<T> Function() source) async* {
+    if (FirebaseSetup.isReady) {
+      yield* source();
+    }
+  }
 
   @override
   void registerBackgroundHandler({required BackgroundMessageHandler handler}) {

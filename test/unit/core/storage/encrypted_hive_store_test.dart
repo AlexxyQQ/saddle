@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:cryptography/cryptography.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive_ce/hive_ce.dart';
 import 'package:saddle/core/error/app_exception.dart';
@@ -151,20 +152,119 @@ void main() {
 
     expect(await store.keys(), hasLength(3));
   });
+
+  test('rejects reserved format key on read, write, and delete', () async {
+    await expectLater(
+      store.read(key: '__format__'),
+      throwsA(
+        isA<StorageException>().having(
+          (e) => e.cause,
+          'cause',
+          isA<ArgumentError>(),
+        ),
+      ),
+    );
+    await expectLater(
+      store.write(key: '__format__', value: 'x'),
+      throwsA(
+        isA<StorageException>().having(
+          (e) => e.cause,
+          'cause',
+          isA<ArgumentError>(),
+        ),
+      ),
+    );
+    await expectLater(
+      store.delete(key: '__format__'),
+      throwsA(
+        isA<StorageException>().having(
+          (e) => e.cause,
+          'cause',
+          isA<ArgumentError>(),
+        ),
+      ),
+    );
+  });
+
+  test('recovers when the format marker ciphertext is truncated', () async {
+    await store.write(key: 'key', value: 'value');
+    await store.close();
+    await tamper((box) => box.put('__format__', base64UrlEncode([1, 2, 3])));
+
+    expect(await store.read(key: 'key'), isNull);
+    await store.write(key: 'key', value: 'fresh');
+    expect(await store.read(key: 'key'), 'fresh');
+  });
+
+  test('recovers when the Hive box file is corrupted', () async {
+    await store.write(key: 'key', value: 'value');
+    await store.close();
+    final hiveFile = directory.listSync().whereType<File>().singleWhere(
+      (entry) => entry.path.endsWith('.hive'),
+    );
+    await hiveFile.writeAsBytes(List<int>.filled(64, 0xFF));
+
+    expect(await store.read(key: 'key'), isNull);
+    await store.write(key: 'key', value: 'recovered');
+    expect(await store.read(key: 'key'), 'recovered');
+  });
+
+  test('resets key on permanent keystore decryption error', () async {
+    await store.write(key: 'key', value: 'value');
+    await store.close();
+    vault.readError = StorageException(
+      debugMessage: 'keystore decrypt failed',
+      cause: PlatformException(
+        code: 'Exception',
+        message: 'javax.crypto.BadPaddingException',
+      ),
+    );
+
+    expect(await store.read(key: 'key'), isNull);
+    expect(vault.deleteCalls, 1);
+    expect(vault.value, isNotNull);
+  });
+
+  test(
+    'rethrows transient keystore read errors without deleting key',
+    () async {
+      await store.write(key: 'key', value: 'value');
+      await store.close();
+      vault.readError = const StorageException(debugMessage: 'temporary lock');
+
+      await expectLater(
+        store.read(key: 'key'),
+        throwsA(isA<StorageException>()),
+      );
+      expect(vault.deleteCalls, 0);
+    },
+  );
 }
 
 class InMemoryHiveKeyVault implements ISecureStore {
   String? value;
+  StorageException? readError;
+  int deleteCalls = 0;
 
   @override
-  Future<String?> read({required String key}) async => value;
+  Future<String?> read({required String key}) async {
+    final error = readError;
+    if (error != null) {
+      readError = null;
+      throw error;
+    }
+    return value;
+  }
 
   @override
   Future<void> write({required String key, required String value}) async =>
       this.value = value;
 
   @override
-  Future<void> delete({required String key}) async => value = null;
+  Future<void> delete({required String key}) async {
+    deleteCalls++;
+    value = null;
+  }
 
   @override
   Future<void> deleteAll() async => value = null;

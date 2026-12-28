@@ -3,6 +3,7 @@ import 'package:saddle/core/services/logger/data/app_logger.dart';
 import 'package:saddle/core/services/logger/data/app_logger_delegate.dart';
 import 'package:saddle/core/services/logger/data/log_sinks.dart';
 import 'package:saddle/core/services/logger/data/logger_service.dart';
+import 'package:saddle/core/services/logger/data/redacted_error.dart';
 
 class _RecordingSink implements ILogSink {
   final List<LogEntry> entries = [];
@@ -90,8 +91,15 @@ void main() {
 
     final error = reporter.errors.single;
     expect(error, isNot(same(raw)));
+    expect(error, isA<RedactedError>());
+    expect((error as RedactedError).typeName, 'StateError');
+    expect(error.message, contains('Bad state'));
     expect(error.toString(), isNot(contains('abc123')));
     expect(reporter.stackTraces.single, same(stack));
+  });
+
+  test('AppLogger reuses one fallback service outside a zone', () {
+    expect(identical(AppLogger.service, AppLogger.service), isTrue);
   });
 
   test(

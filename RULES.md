@@ -39,8 +39,8 @@ Feature route files import the generated route classes from `app/router/app_rout
 
 | Layer | May import | Must NOT import |
 |---|---|---|
-| `domain` | Dart, `equatable`, `freezed_annotation`, `fpdart`, `injectable` (annotations only) | Flutter, Dio, Hive, Firebase, auto_route, plugins, JSON, other layers |
-| `data` | `domain`, `core/network`, `core/storage` | `presentation`, Flutter widgets |
+| `domain` | Pure Dart, `equatable`, `freezed_annotation`, `fpdart`, `injectable` (annotations only) | Flutter, `dart:io`, `dart:ui`, `dart:html`, Dio, Hive, Firebase, auto_route, plugins, JSON, other layers |
+| `data` | `domain`, `core/network`, `core/storage` | `presentation`, Flutter UI (`material`/`widgets`/`cupertino`/`rendering`), `flutter_bloc`, `auto_route` |
 | `presentation` | `domain`, `core/*`, Flutter | `data` (talk to **use cases**, not repositories) |
 
 ✅ **Do** — bloc depends on use cases:
@@ -242,12 +242,13 @@ try {
 
 - `Failure.messageKey` is **always** a localization key, never raw exception text, a stack trace, a URL or a token.
   `Failure.serverMessage` is the optional backend text that is safe to show verbatim. Presentation state exposes display text via
-  `failure.displayText` (`core/presentation/failure_text.dart`), preserving the server message or translating the key.
+  `failure.displayText` (`core/presentation/failure_text.dart`), which trims and caps `serverMessage` (200 chars) or translates `messageKey`.
+- `guard()` and `guardStream()` report unexpected internal exceptions (`ParseException`, `StorageException`, `UnknownException`, and non-`AppException` errors) to `GuardErrorHook` while keeping expected network/HTTP/cache/permission/Bluetooth failures quiet.
 - Local data that belongs to the signed-in user goes in `IPreferencesStore` under `SessionScope.keyPrefix`
   (`'session.'`); sign-out and forced session expiry remove every such key, so no per-feature cleanup hook is needed.
 - Throw `AppException` subclasses from data sources; never throw `String`s or bare `Exception`s.
 - Don't swallow errors (`catch (_) {}`). If a failure is genuinely ignorable (e.g. a cache write),
-  record the rationale in an ADR if it affects maintainers.
+  log a warning or record the rationale in an ADR if it affects maintainers.
 
 ---
 
@@ -293,7 +294,9 @@ final class TodoDeleted extends PagedListEvent {
 class TodoDeleted { String id; TodoDeleted(this.id); }   // ✗ mutable, no equality
 ```
 
-- Reuse `PagedListBloc` from `core/generic` before writing a new one.
+- Reuse `PagedListBloc` from `core/generic` before writing a new one. Wrap list mutations in
+  `serialized(...)` so they never interleave with load commits, and override `itemId({required T item})`
+  when items have stable IDs so next-page appends deduplicate automatically.
 - UI never holds business state in `setState` beyond purely visual state (focus, animation, form text).
 
 ---
@@ -412,7 +415,8 @@ Semantics(
 ## 7. Strings & localization
 
 No user-visible text in code. Add keys to `assets/translations/en-GB.json` (and `ne-NP.json`),
-run `rps gen:keys`, and use `LocaleKeys`.
+run `rps gen:keys` (which passes `-s en-GB.json` so key generation is deterministic across OSes),
+and use `LocaleKeys`.
 
 ✅ **Do**
 
@@ -487,11 +491,12 @@ prose comments. Use these categories during a cleanup.
 Keep compiler and tooling directives such as `// ignore:`
 when they have an operational purpose. Generated sources follow their generator.
 
-Run `rps lint:comments` locally. The lint matches grandfathered comments by
-file, text, and occurrence count. After removing one, run
-`dart run tool/comment_lint.dart --prune` and commit the smaller baseline.
-The prune command cannot add allowances.
-Pull request CI also rejects allowances that grew relative to the base commit.
+Run `rps lint` (`rps lint:comments` / `rps lint:rules`) locally. Baselines match
+grandfathered items by file, key/text, and occurrence count. After removing a
+grandfathered item, or deleting/renaming a baselined file, run `--prune` and
+commit the smaller baseline. The prune command cannot add allowances. Pull
+request CI (`--base`) rejects growing baselines and rejects disabling enabled
+rules in `tool/lint_rules.json` relative to the base commit.
 
 ---
 
@@ -517,12 +522,19 @@ debugPrint(response.headers.toString()) // ✗ may contain Authorization
 
 ## 10. Config & secrets
 
-- Config is compile-time: `--dart-define-from-file=env/<flavor>.json`, read through `AppEnv`.
+- Config is compile-time: `--dart-define-from-file=env/<flavor>.json`, read through `AppEnv`
+  (`AppEnv.normalizeBaseUrl` ensures `BASE_URL` ends with `/` for relative endpoint paths).
   No `.env` files, no `flutter_dotenv`.
 - `env/*.example.json` is committed; real `env/dev|staging|prod.json` are git-ignored.
 - Real Firebase config is git-ignored; copy it from the `*.example` files with `rps firebase:init`.
 - **Never commit:** keystores, `android/key.properties`, real `google-services.json` /
-  `GoogleService-Info.plist`, API keys, tokens. See [`SECURITY.md`](SECURITY.md).
+  `GoogleService-Info.plist`, API keys, tokens. Android release builds fail closed when
+  `android/key.properties` is missing (`-Pallow-debug-signing=true` for local profiling only).
+  See [`SECURITY.md`](SECURITY.md).
+- Placeholder `YOUR_*` Firebase config is skipped with a warning at dev startup so iOS does not
+  crash natively; `scripts/build_and_publish.sh` blocks placeholder Firebase config in releases.
+- Pass `skipAuth: true` on `IApiClient` calls for unauthenticated/public endpoints and `cancelToken`
+  when in-flight requests should cancel on disposal.
 - Tokens go in `ISecureStore`; non-secret settings in `IPreferencesStore`. Never put a token in
   `SharedPreferences`.
 - Use `EncryptedHiveStore` for sensitive local records such as diagnostic events. Keep
@@ -569,12 +581,12 @@ class, route, asset or translation.
 - Branch from `main`, keep PRs small and focused, one concern per PR.
 - Commit messages: [Conventional Commits](https://www.conventionalcommits.org) —
   `feat(todo): add search`, `fix(network): retry on 502`, `chore: bump deps`.
-- Before pushing: `rps check` (format, analyze, test).
-- **CI is deliberately cheap** (Linux-only). Don't add macOS runners, emulators, matrix builds, schedules or
-  `upload-artifact` to GitHub Actions. Releases are not built in Actions: `scripts/release.sh` builds the signed
-  Android APK locally and has Codemagic build the iOS IPA for that tag (bump `version:` in `pubspec.yaml` only when
-  you want a release).
-  Details: [`docs/CI_CD.md`](docs/CI_CD.md).
+- Before pushing: `rps check` (lint ratchets, codegen, format, analyze, `custom_lint`, test).
+- **CI is deliberately cheap** (Linux-only, PRs and pushes to `main`, plus automated `gitleaks` and
+  weekly OSV scans in `.github/workflows/security.yml`). CI installs with `flutter pub get --enforce-lockfile`.
+  Don't add macOS runners, emulators or release builds to GitHub Actions. Releases are built locally with
+  `scripts/build_and_publish.sh` (signed Android APK and unsigned iOS IPA, published with `gh`). Workflows:
+  [`ci.yml`](.github/workflows/ci.yml), [`security.yml`](.github/workflows/security.yml).
 - User-visible changes get a line in `CHANGELOG.md`.
 
 ---

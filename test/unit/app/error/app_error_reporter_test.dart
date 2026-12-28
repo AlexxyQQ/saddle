@@ -83,15 +83,23 @@ void main() {
     ).called(1);
   });
 
-  test('zone errors are fatal', () {
+  test('survived zone errors are not fatal', () {
     final error = StateError('zone');
 
     reporter.onZoneError(error, StackTrace.empty);
 
+    verify(() => analytics.trackError(source: 'zone', error: error)).called(1);
+    expect(sink.entries, hasLength(1));
+  });
+
+  test('a startup failure is reported as fatal', () {
+    final error = StateError('startup');
+
+    reporter.onZoneError(error, StackTrace.empty, fatal: true);
+
     verify(
       () => analytics.trackError(source: 'zone', error: error, fatal: true),
     ).called(1);
-    expect(sink.entries, hasLength(1));
   });
 
   test('errors guard() could not map are logged and recorded once', () async {

@@ -283,9 +283,13 @@ class DriveBackupRepositoryImpl implements IDriveBackupRepository {
 
   DriveBackupStatus _read() => _preferences.read(available: _auth.isConfigured);
 
+  @override
+  @disposeMethod
+  Future<void> dispose() => _status.close();
+
   DriveBackupStatus _publish() {
     final next = _read();
-    if (next != _status.value) {
+    if (!_status.isClosed && next != _status.value) {
       _status.add(next);
     }
     return next;

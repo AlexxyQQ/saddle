@@ -20,12 +20,25 @@ abstract final class FirebaseSetup {
     options.messagingSenderId,
   ].any((value) => value.isEmpty || value.startsWith(placeholderPrefix));
 
+  static final List<Future<bool>> _inFlight = [];
+
   static Future<bool> initialize({
     required FirebaseOptions Function() options,
-  }) async {
+  }) {
     if (isReady) {
-      return true;
+      return Future<bool>.value(true);
     }
+    if (_inFlight.isNotEmpty) {
+      return _inFlight.first;
+    }
+    final future = _initialize(options: options).whenComplete(_inFlight.clear);
+    _inFlight.add(future);
+    return future;
+  }
+
+  static Future<bool> _initialize({
+    required FirebaseOptions Function() options,
+  }) async {
     try {
       final resolved = options();
       if (isPlaceholder(options: resolved)) {

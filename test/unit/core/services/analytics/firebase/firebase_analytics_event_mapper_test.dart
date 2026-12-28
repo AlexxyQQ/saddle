@@ -42,4 +42,39 @@ void main() {
     expect(parameters, isNot(contains('user-1')));
     expect(parameters, isNot(contains('anon-1')));
   });
+
+  test('renames events that collide with reserved Firebase names', () {
+    AnalyticsEvent named(String name) => AnalyticsEvent(
+      id: 'e1',
+      type: AnalyticsEventType.action,
+      name: name,
+      occurredAt: DateTime.utc(2026),
+      anonymousId: 'anon-1',
+      sessionId: 'session-1',
+    );
+
+    expect(mapper.eventName(event: named('first_open')), 'app_first_open');
+    expect(
+      mapper.eventName(event: named('session_start')),
+      'app_session_start',
+    );
+    expect(mapper.eventName(event: named('app_update')), 'app_app_update');
+    expect(mapper.eventName(event: named('todo_create')), 'todo_create');
+  });
+
+  test('leaves room for the metadata keys within Firebase\'s 25 limit', () {
+    final event = AnalyticsEvent(
+      id: 'e1',
+      type: AnalyticsEventType.action,
+      name: 'many',
+      occurredAt: DateTime.utc(2026),
+      anonymousId: 'anon-1',
+      sessionId: 'session-1',
+      correlationId: 'e1',
+      parameters: {for (var i = 0; i < 25; i++) 'p$i': i},
+    );
+
+    expect(mapper.parameters(event: event), hasLength(25));
+    expect(FirebaseAnalyticsEventMapper.maxEventParameters, 21);
+  });
 }

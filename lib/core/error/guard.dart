@@ -9,7 +9,10 @@ import 'typedef.dart';
 ResultFuture<T> guard<T>(Future<T> Function() body) async {
   try {
     return Right(await body());
-  } on AppException catch (e) {
+  } on AppException catch (e, s) {
+    if (e is ParseException || e is StorageException || e is UnknownException) {
+      GuardErrorHook.report(e.cause ?? e, s);
+    }
     return Left(mapExceptionToFailure(e));
   } catch (e, s) {
     GuardErrorHook.report(e, s);

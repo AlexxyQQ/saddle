@@ -29,6 +29,24 @@ abstract final class AppEnv {
     'DEV_TRUST_SELF_SIGNED_CERTS',
   );
 
+  static String normalizeBaseUrl({required String url}) {
+    final trimmed = url.trim();
+    if (trimmed.isEmpty) {
+      return trimmed;
+    }
+    final uri = Uri.tryParse(trimmed);
+    if (uri == null || uri.host.isEmpty) {
+      return trimmed;
+    }
+    if (uri.path.isEmpty) {
+      return uri.replace(path: '/').toString();
+    }
+    if (!uri.path.endsWith('/')) {
+      return uri.replace(path: '${uri.path}/').toString();
+    }
+    return uri.toString();
+  }
+
   static void validate({String url = baseUrl}) {
     final uri = Uri.tryParse(url.trim());
     final valid =

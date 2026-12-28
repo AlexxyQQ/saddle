@@ -9,4 +9,6 @@ abstract interface class INavigationGuidance {
   Future<void> start({required StartGuidanceParams params});
 
   Future<void> stop();
+
+  Future<void> dispose();
 }

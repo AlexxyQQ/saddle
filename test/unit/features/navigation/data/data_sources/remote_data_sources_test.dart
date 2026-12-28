@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:dio/dio.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:saddle/config/constants/api/api_constants.dart';
@@ -31,6 +32,8 @@ class _Client implements IApiClient {
     required JsonDecoder<T> decode,
     Map<String, Object?>? query,
     Map<String, String>? headers,
+    bool skipAuth = false,
+    CancelToken? cancelToken,
   }) {
     this.path = path;
     this.query = query;
@@ -44,6 +47,8 @@ class _Client implements IApiClient {
     Object? body,
     Map<String, Object?>? query,
     Map<String, String>? headers,
+    bool skipAuth = false,
+    CancelToken? cancelToken,
   }) {
     this.path = path;
     this.body = body;
@@ -58,6 +63,8 @@ class _Client implements IApiClient {
     Object? body,
     Map<String, Object?>? query,
     Map<String, String>? headers,
+    bool skipAuth = false,
+    CancelToken? cancelToken,
   }) => throw UnimplementedError();
 
   @override
@@ -67,6 +74,8 @@ class _Client implements IApiClient {
     Object? body,
     Map<String, Object?>? query,
     Map<String, String>? headers,
+    bool skipAuth = false,
+    CancelToken? cancelToken,
   }) => throw UnimplementedError();
 
   @override
@@ -76,6 +85,8 @@ class _Client implements IApiClient {
     Object? body,
     Map<String, Object?>? query,
     Map<String, String>? headers,
+    bool skipAuth = false,
+    CancelToken? cancelToken,
   }) => throw UnimplementedError();
 }
 

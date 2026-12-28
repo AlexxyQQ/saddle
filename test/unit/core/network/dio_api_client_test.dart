@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:saddle/core/error/app_exception.dart';
 import 'package:saddle/core/network/api_client.dart';
 import 'package:saddle/core/network/dio_api_client.dart';
+import 'package:saddle/core/network/network_constants.dart';
 
 import 'helpers/fake_http_adapter.dart';
 
@@ -102,12 +103,27 @@ void main() {
     });
   });
 
-  test('decoder errors become ParseException', () async {
+  test('decoder errors become ParseException keeping stack trace', () async {
     adapter.handler = (_) async => jsonBody([1, 2], 200);
-    expect(
-      () => client.get('x', decode: Decoders.object),
-      throwsA(isA<ParseException>()),
+    try {
+      await client.get('x', decode: Decoders.object);
+      fail('expected ParseException');
+    } on ParseException catch (e, s) {
+      expect(e.cause, isNotNull);
+      expect(s.toString(), contains('dio_api_client_test'));
+    }
+  });
+
+  test('forwards skipAuth and cancelToken options', () async {
+    final cancelToken = CancelToken();
+    await client.get(
+      'public',
+      decode: Decoders.ignore,
+      skipAuth: true,
+      cancelToken: cancelToken,
     );
+    expect(adapter.requests.single.extra[RequestExtras.skipAuth], isTrue);
+    expect(adapter.requests.single.cancelToken, same(cancelToken));
   });
 
   test('adapter failure maps to an AppException', () async {

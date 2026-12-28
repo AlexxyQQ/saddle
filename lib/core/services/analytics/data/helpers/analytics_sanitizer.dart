@@ -19,17 +19,24 @@ class AnalyticsSanitizer {
     'address',
     'auth',
     'authorization',
+    'account',
     'birthday',
     'body',
     'card',
+    'city',
     'comment',
     'content',
     'cookie',
+    'country',
+    'cvv',
     'description',
     'dob',
     'email',
+    'first',
     'iban',
     'ip',
+    'jwt',
+    'last',
     'lat',
     'latitude',
     'lng',
@@ -37,6 +44,7 @@ class AnalyticsSanitizer {
     'longitude',
     'mail',
     'message',
+    'name',
     'note',
     'pass',
     'passwd',
@@ -45,11 +53,28 @@ class AnalyticsSanitizer {
     'pin',
     'query',
     'secret',
+    'session',
     'ssn',
+    'street',
     'text',
     'title',
     'token',
+    'uri',
+    'url',
+    'username',
+    'zip',
   };
+
+  static const List<String> _blockedSuffixes = [
+    'name',
+    'email',
+    'phone',
+    'password',
+    'token',
+    'address',
+  ];
+
+  static const int maxNumericDigits = 9;
 
   static const Set<String> derivedSuffixes = {
     'count',
@@ -70,13 +95,16 @@ class AnalyticsSanitizer {
     r'^[A-Za-z0-9_]+(\.[A-Za-z0-9_]+)+$',
   );
   static final RegExp _opaqueId = RegExp(r'^[A-Za-z0-9_\-:.]+$');
-  static final List<RegExp> _sensitiveValues = [
+  static final RegExp _opaqueToken = RegExp(r'[A-Za-z0-9+/_\-]{32,}');
+  static final RegExp _phoneLikeId = RegExp(r'^(\+\d{7,}|\d+([-.]\d+){2,})$');
+  static final List<RegExp> _personalValues = [
     RegExp(r'[^@\s]+@[^@\s]+\.[^@\s]+'),
-    RegExp(r'\d[\d\s\-().]{6,}\d'),
+    RegExp(r'\+\d[\d\s\-().]{5,}\d'),
+    RegExp(r'\(\d{2,4}\)[\s\-.]?\d[\d\s\-.]{3,}\d'),
+    RegExp(r'\d{2,4}([\s\-.]\d{2,6}){2,}'),
     RegExp(r'eyJ[A-Za-z0-9_\-]+\.'),
     RegExp(r'\bbearer\s', caseSensitive: false),
     RegExp(r'[a-z][a-z0-9+.\-]*://', caseSensitive: false),
-    RegExp(r'[A-Za-z0-9+/_\-]{32,}'),
   ];
 
   String? eventName({required String raw}) {
@@ -98,6 +126,9 @@ class AnalyticsSanitizer {
   }
 
   String? screenName({required String raw}) {
+    if (_personalValues.any((p) => p.hasMatch(raw))) {
+      return null;
+    }
     final name = _truncate(raw.replaceAll(_notScreenChar, ''), maxValueLength);
     return name.isEmpty ? null : name;
   }
@@ -127,7 +158,7 @@ class AnalyticsSanitizer {
         id.length > maxUserIdLength ||
         !_opaqueId.hasMatch(id) ||
         id.contains('@') ||
-        RegExp(r'^\+?\d{7,}$').hasMatch(id)) {
+        _phoneLikeId.hasMatch(id)) {
       return null;
     }
     return id;
@@ -171,8 +202,16 @@ class AnalyticsSanitizer {
     _ => 'unknown',
   };
 
-  bool _isBlockedKey(String key) =>
-      key.split('_').any(blockedKeySegments.contains);
+  bool _isBlockedKey(String key) => key
+      .split('_')
+      .any(
+        (segment) =>
+            blockedKeySegments.contains(segment) ||
+            _blockedSuffixes.any(
+              (suffix) =>
+                  segment.length > suffix.length && segment.endsWith(suffix),
+            ),
+      );
 
   bool _isDerived(String key, Object value) {
     if (value is! num && value is! bool) {
@@ -188,7 +227,10 @@ class AnalyticsSanitizer {
       return value;
     }
     if (value is num) {
-      return value.isFinite ? value : null;
+      if (!value.isFinite || _digitCount(value) > maxNumericDigits) {
+        return null;
+      }
+      return value;
     }
     if (value is Enum) {
       return value.name;
@@ -197,13 +239,16 @@ class AnalyticsSanitizer {
       final text = value.trim();
       if (text.isEmpty ||
           text.length > maxValueLength ||
-          _sensitiveValues.any((p) => p.hasMatch(text))) {
+          _opaqueToken.hasMatch(text) ||
+          _personalValues.any((p) => p.hasMatch(text))) {
         return null;
       }
       return text;
     }
     return null;
   }
+
+  static int _digitCount(num value) => value.abs().truncate().toString().length;
 
   static String _truncate(String value, int max) =>
       value.length <= max ? value : value.substring(0, max);

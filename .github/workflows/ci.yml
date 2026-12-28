@@ -1,0 +1,91 @@
+name: CI
+
+# Lean, Linux-only. Runs on every pull request (no paths-ignore: a required
+# status check must never hang pending on a docs-only PR), on every push to
+# main (so main is always verified, including merges made without a PR) and
+# manually. `scripts/**` is NOT ignored on push: firebase_init.sh runs here.
+on:
+  pull_request:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
+  workflow_dispatch:
+
+# Least privilege by default; jobs opt in to more.
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  # Never cancel a run on main: every commit there must finish its checks.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  quality:
+    name: Format · Analyze · Test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          channel: stable
+          flutter-version: "3.44.1" # keep in sync with .fvmrc
+          cache: true
+
+      - name: Flutter version
+        run: flutter --version
+
+      - name: Install dependencies
+        run: flutter pub get --enforce-lockfile
+
+      # Firebase config is git-ignored; lib/main.dart imports firebase_options.dart,
+      # so create the placeholder files from the tracked *.example files.
+      - name: Firebase placeholder config
+        run: bash scripts/firebase_init.sh
+
+      # Generated files are git-ignored, so CI must produce them.
+      - name: Code generation (build_runner)
+        run: dart run build_runner build --delete-conflicting-outputs
+
+      - name: Code generation (locale keys)
+        run: >-
+          dart run easy_localization:generate
+          -S assets/translations -s en-GB.json -f keys
+          -O lib/config/constants/gen -o locale_keys.g.dart
+
+      # easy_localization emits unformatted Dart; normalise it so the
+      # formatting gate below does not fail on generated code.
+      - name: Format generated code
+        run: dart format lib/config/constants/gen
+
+      - name: Check formatting
+        run: dart format --output=none --set-exit-if-changed lib test tool
+
+      - name: Check lint ratchets
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            dart run tool/comment_lint.dart --base HEAD^1
+            dart run tool/rule_lint.dart --base HEAD^1
+          else
+            dart run tool/comment_lint.dart
+            dart run tool/rule_lint.dart
+          fi
+
+      - name: Analyze
+        run: flutter analyze --no-pub lib test tool
+
+      # Saddle runs custom_lint via its CLI in addition to flutter analyze.
+      - name: Custom lint
+        run: dart run custom_lint
+
+      - name: Test
+        run: flutter test --no-pub

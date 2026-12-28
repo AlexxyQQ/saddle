@@ -29,7 +29,7 @@ class AuthInterceptor extends Interceptor {
     final wantsToken =
         options.extra[RequestExtras.skipAuth] != true &&
         _hostMatcher.matches(options.uri) &&
-        !options.headers.containsKey(AuthHeader.name);
+        !AuthHeader.isPresent(headers: options.headers);
     if (wantsToken) {
       await _attachToken(options);
     }
@@ -38,6 +38,7 @@ class AuthInterceptor extends Interceptor {
 
   Future<void> _attachToken(RequestOptions options) async {
     final generation = _authority.generation;
+    final signingOut = _authority.isSigningOut;
     final AuthTokens? tokens;
     try {
       tokens = await _tokenStore.read();
@@ -55,7 +56,9 @@ class AuthInterceptor extends Interceptor {
         generation != _authority.generation) {
       return;
     }
-    options.extra[RequestExtras.sessionGeneration] = generation;
+    if (!signingOut && !_authority.isSigningOut) {
+      options.extra[RequestExtras.sessionGeneration] = generation;
+    }
     options.headers[AuthHeader.name] = AuthHeader.bearer(
       token: tokens.accessToken,
     );

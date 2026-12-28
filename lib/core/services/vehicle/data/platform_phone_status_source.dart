@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:injectable/injectable.dart';
 
+import '../../logger/data/app_logger.dart';
 import '../domain/call_activity.dart';
 import '../domain/entities/phone_status.dart';
 import '../domain/message_counts_store.dart';
@@ -52,9 +53,21 @@ class PlatformPhoneStatusSource implements IPhoneStatusSource {
         ),
         missedCalls: value('missedCalls').clamp(0, 255),
       );
-    } on PlatformException {
+    } on PlatformException catch (error, stack) {
+      AppLogger.warning(
+        'Phone status unavailable',
+        error: error,
+        stackTrace: stack,
+        name: 'PhoneStatus',
+      );
       return const PhoneStatus();
-    } on MissingPluginException {
+    } on MissingPluginException catch (error, stack) {
+      AppLogger.warning(
+        'Phone status channel missing',
+        error: error,
+        stackTrace: stack,
+        name: 'PhoneStatus',
+      );
       return const PhoneStatus();
     }
   }

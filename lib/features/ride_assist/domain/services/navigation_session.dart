@@ -12,4 +12,6 @@ abstract interface class INavigationSession {
   void start();
 
   Future<void> stop();
+
+  Future<void> dispose();
 }

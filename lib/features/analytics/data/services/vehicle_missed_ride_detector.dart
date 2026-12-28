@@ -39,6 +39,7 @@ class VehicleMissedRideDetector implements IMissedRideDetector {
   final DateTime Function() _clock;
   final Duration _jumpHold;
   final _lock = AsyncLock();
+  final Zone _callbackZone = Zone.current;
 
   StreamSubscription<VehicleTelemetry>? _telemetry;
   StreamSubscription<VehicleLinkStatus>? _status;
@@ -143,7 +144,9 @@ class VehicleMissedRideDetector implements IMissedRideDetector {
     }
     _clearJump();
     _jump = seen;
-    _jumpTimer = Timer(_jumpHold, () => unawaited(_serially(_settleJump)));
+    _jumpTimer = _callbackZone.run(
+      () => Timer(_jumpHold, () => unawaited(_serially(_settleJump))),
+    );
   }
 
   bool _follows({required OdometerMark jump, required OdometerMark seen}) {

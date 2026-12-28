@@ -57,5 +57,8 @@ class ChannelCallerSharingDataSource implements ICallerSharingDataSource {
 
   @override
   @disposeMethod
-  Future<void> dispose() => _authorized.close();
+  Future<void> dispose() async {
+    _channel.setMethodCallHandler(null);
+    await _authorized.close();
+  }
 }

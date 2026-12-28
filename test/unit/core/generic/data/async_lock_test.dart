@@ -26,4 +26,14 @@ void main() {
     await expectLater(failing, throwsStateError);
     expect(await next, 42);
   });
+
+  test('fails fast on reentrant acquisition in debug mode', () async {
+    final lock = AsyncLock();
+
+    await expectLater(
+      lock.synchronized(() => lock.synchronized(() => 1)),
+      throwsA(isA<AssertionError>()),
+    );
+    expect(await lock.synchronized(() => 7), 7);
+  });
 }

@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:cryptography/cryptography.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:hive_ce/hive_ce.dart';
 import 'package:injectable/injectable.dart';
 import 'package:path_provider/path_provider.dart';
@@ -44,13 +45,14 @@ final class EncryptedHiveStore {
   final String? _directoryPath;
   final AsyncLock _lock = AsyncLock();
   final AesGcm _cipher = AesGcm.with256bits();
-  ({Box<String> box, SecretKey dataKey})? _opened;
+  ({LazyBox<String> box, SecretKey dataKey})? _opened;
 
   Future<String?> read({required String key}) => _run(
     operation: 'read',
     action: () async {
+      _rejectReservedKey(key);
       final opened = await _open();
-      final value = opened.box.get(key);
+      final value = await opened.box.get(key);
       if (value == null) {
         return null;
       }
@@ -61,9 +63,7 @@ final class EncryptedHiveStore {
   Future<void> write({required String key, required String value}) => _run(
     operation: 'write',
     action: () async {
-      if (key == _formatId) {
-        throw ArgumentError.value(key, 'key', 'is reserved');
-      }
+      _rejectReservedKey(key);
       final opened = await _open();
       final encrypted = await _encrypt(
         value: value,
@@ -77,10 +77,17 @@ final class EncryptedHiveStore {
   Future<void> delete({required String key}) => _run(
     operation: 'delete',
     action: () async {
+      _rejectReservedKey(key);
       final opened = await _open();
       await opened.box.delete(key);
     },
   );
+
+  void _rejectReservedKey(String key) {
+    if (key == _formatId) {
+      throw ArgumentError.value(key, 'key', 'is reserved');
+    }
+  }
 
   Future<List<String>> keys() => _run(
     operation: 'list keys',
@@ -110,7 +117,7 @@ final class EncryptedHiveStore {
     },
   );
 
-  Future<({Box<String> box, SecretKey dataKey})> _open() async {
+  Future<({LazyBox<String> box, SecretKey dataKey})> _open() async {
     final opened = _opened;
     if (opened != null) {
       return opened;
@@ -128,12 +135,23 @@ final class EncryptedHiveStore {
       await _discardBox(path: path, reason: 'its key is missing or invalid');
       dataKey = await _createKey();
     }
-    var box = await _openVerified(path: path, dataKey: dataKey);
+    LazyBox<String>? box;
+    try {
+      box = await _openVerified(path: path, dataKey: dataKey);
+    } catch (_) {
+      dataKey.destroy();
+      rethrow;
+    }
     if (box == null) {
       await _discardBox(path: path, reason: 'it cannot be read with its key');
       dataKey.destroy();
       dataKey = await _createKey();
-      box = await _openVerified(path: path, dataKey: dataKey);
+      try {
+        box = await _openVerified(path: path, dataKey: dataKey);
+      } catch (_) {
+        dataKey.destroy();
+        rethrow;
+      }
       if (box == null) {
         dataKey.destroy();
         throw const StorageException(
@@ -145,7 +163,31 @@ final class EncryptedHiveStore {
   }
 
   Future<SecretKeyData?> _readKey() async {
-    final stored = await _keyVault.read(key: _keyName);
+    final String? stored;
+    try {
+      stored = await _keyVault.read(key: _keyName);
+    } on StorageException catch (e, s) {
+      if (!_isPermanentKeystoreError(e.cause)) {
+        rethrow;
+      }
+      AppLogger.warning(
+        'Secure Hive key could not be decrypted from keystore; resetting key',
+        error: e,
+        stackTrace: s,
+        name: _name,
+      );
+      try {
+        await _keyVault.delete(key: _keyName);
+      } catch (deleteError, deleteStack) {
+        AppLogger.warning(
+          'Failed to delete invalid Secure Hive key',
+          error: deleteError,
+          stackTrace: deleteStack,
+          name: _name,
+        );
+      }
+      return null;
+    }
     if (stored == null) {
       return null;
     }
@@ -154,10 +196,33 @@ final class EncryptedHiveStore {
       if (bytes.length == _keySize) {
         return SecretKeyData(bytes, overwriteWhenDestroyed: true);
       }
-    } on FormatException {
-      return null;
+      AppLogger.warning(
+        'Secure Hive key has unexpected length (${bytes.length})',
+        name: _name,
+      );
+    } on FormatException catch (e, s) {
+      AppLogger.warning(
+        'Secure Hive key is malformed',
+        error: e,
+        stackTrace: s,
+        name: _name,
+      );
     }
     return null;
+  }
+
+  static bool _isPermanentKeystoreError(Object? cause) {
+    if (cause is! PlatformException) {
+      return false;
+    }
+    final detail = '${cause.code} ${cause.message ?? ''}'.toLowerCase();
+    const markers = [
+      'badpadding',
+      'aeadbadtag',
+      'keypermanentlyinvalidated',
+      'unrecoverablekey',
+    ];
+    return markers.any(detail.contains);
   }
 
   Future<SecretKeyData> _createKey() async {
@@ -190,11 +255,29 @@ final class EncryptedHiveStore {
     await Hive.deleteBoxFromDisk(_boxName, path: path);
   }
 
-  Future<Box<String>?> _openVerified({
+  Future<LazyBox<String>?> _openVerified({
     required String path,
     required SecretKey dataKey,
   }) async {
-    final box = await Hive.openBox<String>(_boxName, path: path);
+    final LazyBox<String> box;
+    try {
+      box = await Hive.openLazyBox<String>(_boxName, path: path);
+    } on Object catch (e, s) {
+      if (e is HiveError ||
+          e is RangeError ||
+          e is ArgumentError ||
+          e is FormatException ||
+          e.toString().contains('readInto failed')) {
+        AppLogger.warning(
+          'Secure Hive box could not be opened',
+          error: e,
+          stackTrace: s,
+          name: _name,
+        );
+        return null;
+      }
+      rethrow;
+    }
     try {
       if (box.isEmpty) {
         await box.put(
@@ -203,31 +286,39 @@ final class EncryptedHiveStore {
         );
         return box;
       }
-      final marker = box.get(_formatId);
+      final marker = await box.get(_formatId);
       if (marker != null &&
-          await _markerMatches(marker: marker, dataKey: dataKey)) {
+          await _decrypt(value: marker, id: _formatId, dataKey: dataKey) ==
+              _formatProof) {
         return box;
       }
+    } on SecretBoxAuthenticationError catch (e, s) {
+      AppLogger.warning(
+        'Secure Hive format marker failed authentication',
+        error: e,
+        stackTrace: s,
+        name: _name,
+      );
+    } on FormatException catch (e, s) {
+      AppLogger.warning(
+        'Secure Hive format marker is malformed',
+        error: e,
+        stackTrace: s,
+        name: _name,
+      );
+    } on ArgumentError catch (e, s) {
+      AppLogger.warning(
+        'Secure Hive format marker is truncated',
+        error: e,
+        stackTrace: s,
+        name: _name,
+      );
     } catch (_) {
       await box.close();
       rethrow;
     }
     await box.close();
     return null;
-  }
-
-  Future<bool> _markerMatches({
-    required String marker,
-    required SecretKey dataKey,
-  }) async {
-    try {
-      return await _decrypt(value: marker, id: _formatId, dataKey: dataKey) ==
-          _formatProof;
-    } on SecretBoxAuthenticationError {
-      return false;
-    } on FormatException {
-      return false;
-    }
   }
 
   Future<String> _decrypt({

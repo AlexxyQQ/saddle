@@ -125,6 +125,10 @@ void main() {
         mapStatusCode(statusCode: 404, body: null),
         isA<NotFoundException>(),
       );
+      expect(
+        mapStatusCode(statusCode: 408, body: null),
+        isA<RequestTimeoutException>(),
+      );
     });
 
     test('other 4xx keep the backend message, 5xx never do', () {

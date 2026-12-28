@@ -34,8 +34,9 @@ creates a placeholder from `google-services.json.example` (`rps firebase:init`) 
 
 Boot a simulator, build with `flutter build ios --simulator --debug --dart-define-from-file=env/dev.json`,
 install it with `xcrun simctl install booted build/ios/iphonesimulator/Runner.app`,
-then `maestro test .maestro/flows`. The app id is `com.aayushpandey.saddle`; the flows
-hard-code the Android id, so pass `-e` or duplicate the `appId` line for iOS.
+then `maestro test -e APP_ID=com.aayushpandey.saddle .maestro/flows`. The flows
+read `APP_ID` from `-e` (and `scripts/maestro.sh` defaults it to
+`com.aayushpandey.saddle`).
 
 ## Writing flows
 

@@ -37,6 +37,7 @@ void main() {
     link = _Link();
     store = _Store();
     when(() => link.telemetry).thenAnswer((_) => telemetry.stream);
+    when(() => link.currentAddress).thenReturn('AA:01');
     when(() => store.current).thenReturn(garage());
     when(
       () => store.setDisplayCode(
@@ -57,7 +58,7 @@ void main() {
     await pumpEventQueue();
   }
 
-  test('saves a new display code on the selected scooter', () async {
+  test('saves a new display code on the connected scooter', () async {
     sync.start();
     await emit(const VehicleTelemetry(vehicleModelCode: 0x27));
     verify(() => store.setDisplayCode(address: 'AA:01', code: 0x27)).called(1);
@@ -76,8 +77,69 @@ void main() {
     );
   });
 
-  test('skips codes while no scooter is selected', () async {
-    when(() => store.current).thenReturn(const Garage());
+  test('saves against the linked scooter, not the selected one', () async {
+    when(() => link.currentAddress).thenReturn('AA:02');
+    when(() => store.current).thenReturn(
+      Garage(
+        bikes: [
+          GarageBike(
+            address: 'AA:01',
+            name: 'Comet',
+            added: DateTime.utc(2025),
+          ),
+          GarageBike(address: 'AA:02', name: 'Bolt', added: DateTime.utc(2025)),
+        ],
+        selectedAddress: 'AA:01',
+      ),
+    );
+    sync.start();
+    await emit(const VehicleTelemetry(vehicleModelCode: 0x27));
+    verify(() => store.setDisplayCode(address: 'AA:02', code: 0x27)).called(1);
+    verifyNever(() => store.setDisplayCode(address: 'AA:01', code: 0x27));
+  });
+
+  test(
+    'writes a repeated code once while the first save is in flight',
+    () async {
+      final gate = Completer<void>();
+      when(
+        () => store.setDisplayCode(
+          address: any(named: 'address'),
+          code: any(named: 'code'),
+        ),
+      ).thenAnswer((_) => gate.future);
+      sync.start();
+      await emit(const VehicleTelemetry(vehicleModelCode: 0x27));
+      await emit(const VehicleTelemetry(vehicleModelCode: 0x27));
+      verify(
+        () => store.setDisplayCode(address: 'AA:01', code: 0x27),
+      ).called(1);
+      gate.complete();
+      await Future<void>.delayed(Duration.zero);
+    },
+  );
+
+  test('retries a code whose save failed', () async {
+    var failing = true;
+    when(
+      () => store.setDisplayCode(
+        address: any(named: 'address'),
+        code: any(named: 'code'),
+      ),
+    ).thenAnswer((_) async {
+      if (failing) {
+        throw const StorageException(debugMessage: 'write failed');
+      }
+    });
+    sync.start();
+    await emit(const VehicleTelemetry(vehicleModelCode: 0x27));
+    failing = false;
+    await emit(const VehicleTelemetry(vehicleModelCode: 0x27));
+    verify(() => store.setDisplayCode(address: 'AA:01', code: 0x27)).called(2);
+  });
+
+  test('skips codes while no scooter is linked', () async {
+    when(() => link.currentAddress).thenReturn(null);
     sync.start();
     await emit(const VehicleTelemetry(vehicleModelCode: 0x27));
     verifyNever(

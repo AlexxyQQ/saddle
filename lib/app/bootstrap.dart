@@ -35,9 +35,55 @@ import '../features/vehicle_settings/domain/usecases/start_local_auto_backup_use
 import '../features/weather/domain/usecases/start_weather_display_sync_use_case.dart';
 import 'di/service_locator.dart';
 import 'error/app_error_reporter.dart';
+import 'error/startup_error_app.dart';
 import 'observers/app_bloc_observer.dart';
 
 abstract final class Bootstrap {
+  static const Duration _analyticsInitTimeout = Duration(seconds: 3);
+  static const Duration _notificationInitTimeout = Duration(seconds: 5);
+  static const Duration _garageLoadTimeout = Duration(seconds: 5);
+
+  static Future<void> _bounded(
+    String what,
+    Future<void> Function() body,
+    Duration timeout,
+  ) async {
+    try {
+      await body().timeout(timeout);
+    } catch (error, stackTrace) {
+      AppLogger.error(
+        '$what failed or timed out',
+        error: error,
+        stackTrace: stackTrace,
+        name: 'Bootstrap',
+      );
+    }
+  }
+
+  static void _start(String what, Object? Function() body) {
+    try {
+      final result = body();
+      if (result is Future<Object?>) {
+        unawaited(
+          result.catchError((Object error, StackTrace stackTrace) {
+            _logStartFailure(what, error, stackTrace);
+            return null;
+          }),
+        );
+      }
+    } catch (error, stackTrace) {
+      _logStartFailure(what, error, stackTrace);
+    }
+  }
+
+  static void _logStartFailure(String what, Object error, StackTrace stack) =>
+      AppLogger.error(
+        '$what failed to start',
+        error: error,
+        stackTrace: stack,
+        name: 'Bootstrap',
+      );
+
   static Future<void> run({
     required FutureOr<Widget> Function(GetIt locator) builder,
     Future<void> Function()? initializers,
@@ -56,81 +102,121 @@ abstract final class Bootstrap {
         WidgetsFlutterBinding.ensureInitialized();
         errors.install();
         Bloc.observer = const AppBlocObserver();
-        AppEnv.validate();
-
-        await EasyLocalization.ensureInitialized();
-
-        await initializers?.call();
-
-        await configureInjection(locator: locator);
-        final session = locator<ISessionManager>();
-        await session.restore();
-
-        final analytics = locator<IAnalyticsService>();
-        await analytics.initialize();
-        locator<AnalyticsLifecycleObserver>().install();
-        session.registerLogoutHook(hook: analytics.clearIdentity);
-        if (session.status == SessionStatus.unauthenticated) {
-          await analytics.clearIdentity();
-        }
-
         try {
-          await locator<NotificationService>().initialize();
-        } catch (error, stackTrace) {
-          AppLogger.error(
-            'NotificationService initialization failed',
-            error: error,
-            stackTrace: stackTrace,
-            name: 'Bootstrap',
+          AppEnv.validate();
+
+          await EasyLocalization.ensureInitialized();
+
+          await initializers?.call();
+
+          await configureInjection(locator: locator);
+          final session = locator<ISessionManager>();
+          await session.restore();
+
+          final analytics = locator<IAnalyticsService>();
+          await _bounded(
+            'Analytics initialization',
+            analytics.initialize,
+            _analyticsInitTimeout,
           );
-        }
-
-        try {
-          await locator<IGarageStore>().load();
-        } catch (error, stackTrace) {
-          AppLogger.error(
-            'Garage load failed',
-            error: error,
-            stackTrace: stackTrace,
-            name: 'Bootstrap',
+          locator<AnalyticsLifecycleObserver>().install();
+          session.registerLogoutHook(hook: analytics.clearIdentity);
+          if (session.status == SessionStatus.unauthenticated) {
+            await _bounded(
+              'Analytics identity reset',
+              analytics.clearIdentity,
+              _analyticsInitTimeout,
+            );
+          }
+          await _bounded(
+            'NotificationService initialization',
+            () => locator<NotificationService>().initialize(),
+            _notificationInitTimeout,
           );
-        }
+          await _bounded(
+            'Garage load',
+            () => locator<IGarageStore>().load(),
+            _garageLoadTimeout,
+          );
 
-        locator<StartWeatherDisplaySyncUseCase>()();
-        locator<StartRideAssistUseCase>()();
-        locator<IGarageDisplaySync>().start();
-        locator<StartCareMonitorUseCase>()();
-        locator<StartDriveAutoBackupUseCase>()();
-        unawaited(locator<GetDriveConnectionUseCase>()());
-        locator<StartLocalAutoBackupUseCase>()();
-        unawaited(locator<GetLocalBackupStatusUseCase>()());
-        locator<StartRideRecorderUseCase>()();
-        locator<StartMissedRideDetectorUseCase>()();
-        locator<CareAlertNotifier>().start();
-        locator<VehicleSearchNotifier>().start();
-        locator<StartVehicleSearchUseCase>()();
-        locator<CrashAlertNotifier>().start();
+          _start(
+            'StartWeatherDisplaySync',
+            () => locator<StartWeatherDisplaySyncUseCase>()(),
+          );
+          _start('StartRideAssist', () => locator<StartRideAssistUseCase>()());
+          _start(
+            'GarageDisplaySync',
+            () => locator<IGarageDisplaySync>().start(),
+          );
+          _start(
+            'StartCareMonitor',
+            () => locator<StartCareMonitorUseCase>()(),
+          );
+          _start(
+            'StartDriveAutoBackup',
+            () => locator<StartDriveAutoBackupUseCase>()(),
+          );
+          _start(
+            'GetDriveConnection',
+            () => locator<GetDriveConnectionUseCase>()(),
+          );
+          _start(
+            'StartLocalAutoBackup',
+            () => locator<StartLocalAutoBackupUseCase>()(),
+          );
+          _start(
+            'GetLocalBackupStatus',
+            () => locator<GetLocalBackupStatusUseCase>()(),
+          );
+          _start(
+            'StartRideRecorder',
+            () => locator<StartRideRecorderUseCase>()(),
+          );
+          _start(
+            'StartMissedRideDetector',
+            () => locator<StartMissedRideDetectorUseCase>()(),
+          );
+          _start(
+            'CareAlertNotifier',
+            () => locator<CareAlertNotifier>().start(),
+          );
+          _start(
+            'VehicleSearchNotifier',
+            () => locator<VehicleSearchNotifier>().start(),
+          );
+          _start(
+            'StartVehicleSearch',
+            () => locator<StartVehicleSearchUseCase>()(),
+          );
+          _start(
+            'CrashAlertNotifier',
+            () => locator<CrashAlertNotifier>().start(),
+          );
 
-        final startLocale = AppLocales.resolveStart(
-          savedTag: locator<GetAppPreferencesUseCase>()().localeTag,
-          deviceLocale: PlatformDispatcher.instance.locale,
-        );
+          final startLocale = AppLocales.resolveStart(
+            savedTag: locator<GetAppPreferencesUseCase>()().localeTag,
+            deviceLocale: PlatformDispatcher.instance.locale,
+          );
 
-        runApp(
-          EasyLocalization(
-            supportedLocales: AppLocales.appLocales,
-            // ignore: avoid_hardcoded_strings_in_widgets
-            path: 'assets/translations',
-            fallbackLocale: AppLocales.fallback,
-            startLocale: startLocale,
-            saveLocale: false,
-            useFallbackTranslations: true,
-            child: RepositoryProvider<GetIt>.value(
-              value: locator,
-              child: await builder(locator),
+          runApp(
+            EasyLocalization(
+              supportedLocales: AppLocales.appLocales,
+              // ignore: avoid_hardcoded_strings_in_widgets
+              path: 'assets/translations',
+              fallbackLocale: AppLocales.fallback,
+              startLocale: startLocale,
+              saveLocale: false,
+              useFallbackTranslations: true,
+              child: RepositoryProvider<GetIt>.value(
+                value: locator,
+                child: await builder(locator),
+              ),
             ),
-          ),
-        );
+          );
+        } catch (error, stackTrace) {
+          errors.onZoneError(error, stackTrace, fatal: true);
+          runApp(const StartupErrorApp());
+        }
       },
       errors.onZoneError,
       zoneValues: {AppLogger: appLogger, GuardErrorHook: errors.onGuardError},

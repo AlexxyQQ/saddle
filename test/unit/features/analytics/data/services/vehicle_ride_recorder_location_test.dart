@@ -48,7 +48,7 @@ class _Places extends Fake implements IRidePlaceDataSource {
   Stream<GeoFix> watchFixes() {
     final controller = StreamController<GeoFix>(
       sync: true,
-      onCancel: () {
+      onCancel: () async {
         cancelled++;
       },
     );
@@ -109,8 +109,11 @@ void main() {
         time.flushMicrotasks();
       });
 
-  void wait(FakeAsync time, int seconds) =>
-      time.elapse(Duration(seconds: seconds));
+  void wait(FakeAsync time, int seconds) {
+    time
+      ..elapse(Duration(seconds: seconds))
+      ..flushMicrotasks();
+  }
 
   setUp(() {
     link = _Link();
@@ -193,6 +196,7 @@ void main() {
       expect(places.opened, hasLength(1));
       places.reopenable = true;
       places.signals.add(LocationSignal.retry);
+      time.flushMicrotasks();
       expect(places.opened, hasLength(2));
     });
   });
@@ -209,8 +213,9 @@ void main() {
     run((time, recorder) {
       places.emit();
       places.signals.add(LocationSignal.upgrade);
-      expect(places.opened, hasLength(2));
+      time.flushMicrotasks();
       expect(places.cancelled, 1);
+      expect(places.opened, hasLength(2));
     });
   });
 

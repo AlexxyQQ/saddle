@@ -60,8 +60,27 @@ class FakePhone implements IPhoneStatusSource {
     networkType: 4,
   );
 
+  bool hang = false;
+
   @override
-  Future<PhoneStatus> read() async => value;
+  Future<PhoneStatus> read() =>
+      hang ? Completer<PhoneStatus>().future : Future.value(value);
+}
+
+class HungTask implements IVehicleReadyTask {
+  @override
+  Future<void> onReady({
+    required IVehicleLink link,
+    required VehicleModel model,
+  }) => Completer<void>().future;
+}
+
+class ThrowingGarageStore extends FakeGarageStore {
+  bool failReads = false;
+
+  @override
+  Garage get current =>
+      failReads ? throw StateError('garage unreadable') : super.current;
 }
 
 class FakeDisplaySettings implements IVehicleDisplaySettingsStore {
@@ -160,7 +179,7 @@ void main() {
   late FakeDisplaySettings display;
   late FakePairedStore paired;
   late InMemoryAmbientConditionsStore ambient;
-  late FakeGarageStore garage;
+  late ThrowingGarageStore garage;
   late DateTime now;
   List<int> statusFrame(VehicleModel model) => StatusFrames.encode(
     model: model,
@@ -202,7 +221,7 @@ void main() {
     display = FakeDisplaySettings();
     paired = FakePairedStore();
     ambient = InMemoryAmbientConditionsStore();
-    garage = FakeGarageStore();
+    garage = ThrowingGarageStore();
     when(() => ble.status).thenReturn(BleStatus.ready);
     when(() => ble.statusStream).thenAnswer((_) async* {
       yield ble.status;
@@ -269,6 +288,8 @@ void main() {
       retry: retry,
       adapterTimeout: const Duration(milliseconds: 10),
       writeTimeout: const Duration(milliseconds: 50),
+      readyTaskTimeout: const Duration(milliseconds: 60),
+      phoneStatusTimeout: const Duration(milliseconds: 30),
       clock: () => now,
     );
     link.status.listen(statuses.add);
@@ -302,7 +323,10 @@ void main() {
       notifications
         ..add([0x5a, 0x10, 8])
         ..add([0x5a, 0x11, 0, 0, 2]);
-      await settle(interval * 2.5);
+      final deadline = DateTime.now().add(const Duration(seconds: 2));
+      while (writes.length < 3 && DateTime.now().isBefore(deadline)) {
+        await settle(interval);
+      }
       expect(writes.length, greaterThanOrEqualTo(3));
       expect(writes.every((frame) => listEquals(frame, writes.first)), isTrue);
       expect(writeModes.toSet(), {true});
@@ -532,6 +556,107 @@ void main() {
     expect(task.calls, [VehicleModel.fallback]);
   });
 
+  test('a hung ready task does not starve the ones after it', () async {
+    final next = RecordingTask();
+    link
+      ..addReadyTask(task: HungTask())
+      ..addReadyTask(task: next);
+    await connectNow();
+    await settle(const Duration(milliseconds: 150));
+    expect(next.calls, [VehicleModel.fallback]);
+  });
+
+  test('a frame that cannot be processed is logged and ignored', () {
+    final logger = RecordingLogger();
+    return AppLogger.runWith(
+      logger: logger,
+      body: () async {
+        await connectNow();
+        garage.failReads = true;
+        notifications.add([0x5a, 0x10, 8]);
+        await settle();
+        garage.failReads = false;
+        expect(logger.warnings, contains('Inbound frame ignored'));
+        expect(link.currentStatus, VehicleLinkStatus.connected);
+      },
+    );
+  });
+
+  test('a hung phone status read does not stop the heartbeat', () async {
+    await connectNow();
+    phone.hang = true;
+    await settle(interval * 2);
+    final written = writes.length;
+    await settle(interval * 8);
+    expect(writes.length, greaterThan(written));
+    expect(link.currentStatus, VehicleLinkStatus.connected);
+  });
+
+  group('reloadVehicle', () {
+    test('forgets the model when no bike is stored any more', () async {
+      paired.value = vehicle.copyWith(model: VehicleModel.raider);
+      await link.reloadVehicle();
+      expect(link.currentModel, VehicleModel.raider);
+      paired.value = null;
+      await link.reloadVehicle();
+      expect(link.currentModel, VehicleModel.fallback);
+    });
+
+    test('ignores another bike while a link is connected', () async {
+      await connectNow();
+      paired.value = const PairedVehicle(
+        address: '02',
+        name: 'Other',
+        model: VehicleModel.raider,
+      );
+      await link.reloadVehicle();
+      expect(link.currentModel, VehicleModel.fallback);
+      expect(link.currentAddress, vehicle.address);
+    });
+  });
+
+  test('detecting the model keeps a bike renamed after connecting', () async {
+    paired.value = vehicle;
+    garage.current = Garage(
+      bikes: [
+        GarageBike(
+          address: vehicle.address,
+          name: 'Renamed',
+          added: now,
+          bleName: vehicle.name,
+        ),
+      ],
+      selectedAddress: vehicle.address,
+    );
+    await connectNow();
+    notifications.add([
+      0x5a,
+      0x16,
+      0,
+      0,
+      0,
+      0,
+      7,
+      0x17,
+      0x1e,
+      0,
+      0x45,
+      0,
+      0,
+      0x96,
+      0x96,
+      0x23,
+      0,
+      0,
+      0,
+      0xff,
+    ]);
+    await settle();
+    expect(paired.value?.name, 'Renamed');
+    expect(paired.value?.model, VehicleModel.ntorqSmartXonnect);
+    expect(paired.value?.detected, isTrue);
+  });
+
   group('range token', () {
     final speedometer = [0x5a, 0x10, 0, 0, 0, 0, 5];
     final speedometer2 = [0x5a, 0x11, 0, 0, 1];
@@ -575,6 +700,15 @@ void main() {
         expect(sent('176'), isTrue);
       },
     );
+
+    test('closing the attempt emits the cleared range', () async {
+      await ride(profile: const VehicleProfile(tankLitres: 5, ratedKmpl: 40));
+      expect(updates.last.rangeEstimate, isNotNull);
+      update(DeviceConnectionState.disconnected);
+      await settle();
+      expect(updates.last.rangeEstimate, isNull);
+      expect(link.currentTelemetry.rangeEstimate, isNull);
+    });
 
     test(
       'line one shows the range estimated from the garage profile',

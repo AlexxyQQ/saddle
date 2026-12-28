@@ -16,17 +16,35 @@ abstract final class RequestExtras {
 
 abstract final class AuthHeader {
   static const String name = 'Authorization';
+  static const String _lowerName = 'authorization';
   static const String _scheme = 'Bearer ';
 
   static String bearer({required String token}) => '$_scheme$token';
 
+  static bool isPresent({required Map<String, Object?> headers}) =>
+      headers.keys.any((key) => key.toLowerCase() == _lowerName);
+
   static String? tokenOf({required Map<String, Object?> headers}) {
-    final value = headers[name];
-    if (value is String && value.startsWith(_scheme)) {
-      return value.substring(_scheme.length);
+    for (final entry in headers.entries) {
+      if (entry.key.toLowerCase() == _lowerName) {
+        final value = entry.value;
+        if (value is String && value.startsWith(_scheme)) {
+          return value.substring(_scheme.length);
+        }
+        return null;
+      }
     }
     return null;
   }
+
+  static Map<String, Object?> withBearer({
+    required Map<String, Object?> headers,
+    required String token,
+  }) => {
+    for (final entry in headers.entries)
+      if (entry.key.toLowerCase() != _lowerName) entry.key: entry.value,
+    name: bearer(token: token),
+  };
 }
 
 final class ApiHostMatcher {

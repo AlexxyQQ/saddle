@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:saddle/core/error/app_exception.dart';
 import 'package:saddle/core/services/logger/data/app_logger.dart';
 import 'package:saddle/core/session/session.dart';
 import 'package:saddle/core/session/session_manager_impl.dart';
@@ -80,6 +83,42 @@ void main() {
       expect(manager.status, SessionStatus.unauthenticated);
       expect(logger.errors, 1);
     });
+
+    test('clears corrupt token payload on restore', () async {
+      when(tokenStore.read).thenThrow(
+        const StorageException(
+          debugMessage: 'corrupt',
+          cause: FormatException('bad json'),
+        ),
+      );
+      await AppLogger.runWith(logger: logger, body: manager.restore);
+      expect(manager.status, SessionStatus.unauthenticated);
+      verify(tokenStore.clear).called(1);
+    });
+
+    test('clears stale tokens on iOS fresh install sentinel', () async {
+      final iosManager = SessionManagerImpl(
+        tokenStore: tokenStore,
+        preferences: preferences,
+        clearTokensOnFreshInstall: true,
+      );
+      addTearDown(iosManager.dispose);
+      when(tokenStore.read).thenAnswer((_) async => tokens);
+
+      await iosManager.restore();
+
+      verify(tokenStore.clear).called(1);
+      verifyNever(tokenStore.read);
+      expect(
+        preferences.getBool(key: SessionManagerImpl.keychainInitializedKey),
+        isTrue,
+      );
+      expect(iosManager.status, SessionStatus.unauthenticated);
+
+      await iosManager.restore();
+      verify(tokenStore.read).called(1);
+      expect(iosManager.status, SessionStatus.authenticated);
+    });
   });
 
   test('signIn saves tokens and emits authenticated', () async {
@@ -137,13 +176,16 @@ void main() {
       expect(manager.status, SessionStatus.unknown);
     });
 
-    test('a failed preference cleanup is reported, not swallowed', () async {
-      preferences.failWrites = true;
-      preferences.values['${SessionScope.keyPrefix}x'] = 'y';
+    test(
+      'a failed preference cleanup still transitions to unauthenticated',
+      () async {
+        preferences.failWrites = true;
+        preferences.values['${SessionScope.keyPrefix}x'] = 'y';
 
-      await expectLater(manager.signOut(), throwsA(anything));
-      expect(manager.status, SessionStatus.unknown);
-    });
+        await expectLater(manager.signOut(), throwsA(anything));
+        expect(manager.status, SessionStatus.unauthenticated);
+      },
+    );
 
     test('concurrent calls share a single run', () async {
       var hookRuns = 0;
@@ -152,6 +194,95 @@ void main() {
       await Future.wait([manager.signOut(), manager.signOut()]);
 
       expect(hookRuns, 1);
+      verify(tokenStore.clear).called(1);
+    });
+
+    test(
+      'saveRefreshedTokens and expire do not deadlock or resurrect during signOut',
+      () async {
+        await manager.signIn(tokens: tokens);
+        final staleGen = manager.generation;
+        final hookStarted = Completer<void>();
+        final hookGate = Completer<void>();
+        bool? savedDuringLogout;
+
+        manager.registerLogoutHook(
+          hook: () async {
+            hookStarted.complete();
+            await hookGate.future;
+            savedDuringLogout = await manager.saveRefreshedTokens(
+              generation: manager.generation,
+              tokens: const AuthTokens(accessToken: 'resurrected'),
+            );
+            await manager.expire(generation: manager.generation);
+          },
+        );
+
+        final signOutFuture = manager.signOut();
+        await hookStarted.future;
+        expect(manager.isSigningOut, isTrue);
+        expect(
+          await manager.saveRefreshedTokens(
+            generation: staleGen,
+            tokens: const AuthTokens(accessToken: 'stale'),
+          ),
+          isFalse,
+        );
+        hookGate.complete();
+        await signOutFuture;
+
+        expect(manager.isSigningOut, isFalse);
+        expect(savedDuringLogout, isFalse);
+        expect(manager.status, SessionStatus.unauthenticated);
+        expect(manager.generation, greaterThan(staleGen + 1));
+      },
+    );
+
+    test(
+      'signIn queued during signOut is preserved and becomes authenticated',
+      () async {
+        final hookStarted = Completer<void>();
+        final hookGate = Completer<void>();
+        manager.registerLogoutHook(
+          hook: () async {
+            hookStarted.complete();
+            await hookGate.future;
+          },
+        );
+
+        final signOutFuture = manager.signOut();
+        await hookStarted.future;
+        final signInFuture = manager.signIn(
+          tokens: const AuthTokens(accessToken: 'fresh'),
+        );
+        hookGate.complete();
+        await Future.wait([signOutFuture, signInFuture]);
+
+        expect(manager.status, SessionStatus.authenticated);
+        expect(manager.isSigningOut, isFalse);
+        verify(
+          () => tokenStore.save(tokens: const AuthTokens(accessToken: 'fresh')),
+        ).called(1);
+      },
+    );
+
+    test('signOut supersedes an in-flight signIn', () async {
+      final saveStarted = Completer<void>();
+      final saveGate = Completer<void>();
+      when(() => tokenStore.save(tokens: any(named: 'tokens'))).thenAnswer((
+        _,
+      ) async {
+        saveStarted.complete();
+        await saveGate.future;
+      });
+
+      final signInFuture = manager.signIn(tokens: tokens);
+      await saveStarted.future;
+      final signOutFuture = manager.signOut();
+      saveGate.complete();
+      await Future.wait([signInFuture, signOutFuture]);
+
+      expect(manager.status, SessionStatus.unauthenticated);
       verify(tokenStore.clear).called(1);
     });
   });

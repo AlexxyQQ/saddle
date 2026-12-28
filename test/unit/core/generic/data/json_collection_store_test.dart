@@ -119,4 +119,45 @@ void main() {
 
     expect(store.readAll, throwsA(isA<StorageException>()));
   });
+
+  test(
+    'concurrent writes across instances sharing a key do not lose updates',
+    () async {
+      await Future.wait([
+        for (var i = 0; i < 20; i++)
+          buildStore().upsert(item: _Item('$i', 'n$i')),
+      ]);
+
+      expect(await store.readAll(), hasLength(20));
+    },
+  );
+
+  test('clear still works when stored data is corrupt', () async {
+    prefs.values['items'] = '{not-json';
+
+    await store.clear();
+    expect(await store.readAll(), isEmpty);
+  });
+
+  test('non-FormatException from fromJson becomes StorageException', () async {
+    final throwingStore = JsonCollectionStore<_Item>(
+      store: prefs,
+      key: 'items',
+      idOf: (item) => item.id,
+      toJson: (item) => item.toJson(),
+      fromJson: (_) => throw StateError('bad schema'),
+    );
+    prefs.values['items'] = '[{"id":"1","name":"a"}]';
+
+    await expectLater(
+      throwingStore.readAll(),
+      throwsA(
+        isA<StorageException>().having(
+          (e) => e.cause,
+          'cause',
+          isA<StateError>(),
+        ),
+      ),
+    );
+  });
 }

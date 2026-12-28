@@ -38,7 +38,7 @@ Do this once in [Google Cloud Console](https://console.cloud.google.com/), in on
 - [ ] **Clients:** one **Web application** client, one **Android** client **per signing key** (debug, release, Play app signing if used), one **iOS** client.
 - [ ] `env/dev.json` and `env/prod.json` contain `GOOGLE_WEB_CLIENT_ID` and `GOOGLE_IOS_CLIENT_ID`.
 - [ ] iOS local builds: `ios/Flutter/GoogleDrive.local.xcconfig` contains `GOOGLE_REVERSED_CLIENT_ID`.
-- [ ] Releases: `env/prod.json` has both IDs (`scripts/release.sh` builds with it and sends it to Codemagic, see [CI_CD.md](CI_CD.md)).
+- [ ] Releases: `env/prod.json` has both IDs (`scripts/build_and_publish.sh` builds with it).
 - [ ] Tested with a Google account that is **not** the project owner (see [Verify](#verify-on-devices)).
 
 If you skip **Publish app**, only accounts listed as test users can sign in, and their Drive access expires after 7 days. See [Why publish](#why-publish-to-production).
@@ -131,17 +131,15 @@ Android sign-in goes through Credential Manager, which needs this Web client ID 
 Run from the repository root (Git Bash on Windows):
 
 ```sh
-bash scripts/signing_info.sh
+cd android && ./gradlew signingReport
 ```
 
-It prints SHA-1 and SHA-256 of the **debug key** (`~/.android/debug.keystore`) and of the **release key** from `android/key.properties`, and never prints passwords. Use the **SHA-1** values for the Android OAuth clients. How the release key is created and kept is in [CODE_SIGNING.md](CODE_SIGNING.md). If you have not made a release key yet, an unsigned or debug-signed release build uses the debug key.
-
-Without the script: `./gradlew signingReport` from `android/` (Windows: `.\gradlew.bat signingReport`) lists SHA-1 per variant.
+(Windows: `.\gradlew.bat signingReport`.) It lists SHA-1 and SHA-256 per variant: the **debug key** (`~/.android/debug.keystore`) and the **release key** from `android/key.properties`. Use the **SHA-1** values for the Android OAuth clients. Release builds fail closed without `android/key.properties`; `-Pallow-debug-signing=true` signs with the debug key for local testing only.
 
 | Key | Where the SHA-1 comes from | Needed when |
 |---|---|---|
-| Debug | `scripts/signing_info.sh` | `flutter run` / debug APKs |
-| Release / upload | `scripts/signing_info.sh` | APKs you build and sideload yourself |
+| Debug | `./gradlew signingReport` | `flutter run` / debug APKs |
+| Release / upload | `./gradlew signingReport` | APKs you build and sideload yourself |
 | Play app signing | Play Console → your app → **Test and release → App integrity → App signing** → *App signing key certificate* SHA-1 | Any build installed from Google Play (Play re-signs with its own key) |
 
 SHA-256 is not used by the Android OAuth client form for this setup; give Google the SHA-1.
@@ -179,16 +177,14 @@ GOOGLE_REVERSED_CLIENT_ID = com.googleusercontent.apps.123456789012-abc
 
 Run with `flutter run --dart-define-from-file=env/dev.json` (or `env/prod.json`).
 
-**Releases.** `scripts/release.sh` builds the APK with your local `env/prod.json`, and sends the same file to Codemagic with each iOS build, so nothing is stored in Codemagic or GitHub. Codemagic derives `GOOGLE_REVERSED_CLIENT_ID` from `GOOGLE_IOS_CLIENT_ID` inside the selected `ENV_JSON_*`, so you do not store the URL scheme separately.
-
-Setup details and exact names are in [CI_CD.md](CI_CD.md).
+**Releases.** `scripts/build_and_publish.sh` builds the APK and the unsigned IPA with your local `env/prod.json`, so nothing is stored in GitHub. For the iOS build, keep `GOOGLE_REVERSED_CLIENT_ID` (derived from `GOOGLE_IOS_CLIENT_ID`) in your local, git-ignored `ios/Flutter/GoogleDrive.local.xcconfig`.
 
 ## Sideloading and changed identifiers
 
 Saddle's iOS build is an **unsigned `.ipa`** that you re-sign yourself with Sideloadly, AltStore, or LiveContainer. Google ties sign-in to identifiers, so:
 
 - **iOS bundle ID.** Some sideloading tools rewrite the bundle ID (some do so for free Apple IDs, for example by appending a team suffix). Google then no longer recognises the app and sign-in fails (usually reported as "cancelled" or a client error). **Fix:** create an **iOS OAuth client whose bundle ID is exactly the one on the installed app** (check the options of your sideloading tool and the installed app's info), then rebuild with that client ID in `GOOGLE_IOS_CLIENT_ID`, plus its URL scheme. Because the client ID is compiled into the app, the build must use the client ID of the final bundle ID. Simplest rule: **keep the original bundle ID in Sideloadly** (do not let the tool rename it, if it offers that option) and create one iOS client for it. If you must change it, the free-Apple-ID bundle ID changes make this brittle; use a paid developer account or a stable custom bundle ID you choose yourself.
-- **Android signing key.** A different signing key gives a different SHA-1 and Google rejects the sign-in with `DEVELOPER_ERROR` (code 10) or a plain cancel / "No credential available". **Fix:** add the new key's SHA-1 as another Android OAuth client with the same package name ([steps](#get-the-sha-1-fingerprints)). Releases signed with a key you later change or lose need this again, so keep the release keystore safe ([CODE_SIGNING.md](CODE_SIGNING.md)).
+- **Android signing key.** A different signing key gives a different SHA-1 and Google rejects the sign-in with `DEVELOPER_ERROR` (code 10) or a plain cancel / "No credential available". **Fix:** add the new key's SHA-1 as another Android OAuth client with the same package name ([steps](#get-the-sha-1-fingerprints)). Releases signed with a key you later change or lose need this again, so keep the release keystore safe.
 - **LiveContainer is untested for Drive.** Saddle checks the `Info.plist` of the running app for the sign-in scheme, and Google's sign-in page returns to the app through that scheme. A host app that runs Saddle inside itself may report its own `Info.plist` or not receive the callback, so the card could say "unavailable" or sign-in could hang. If that happens, install with Sideloadly or AltStore instead.
 - **Android package name.** A changed `applicationId` needs a new Android client (and a new iOS client for a changed iOS bundle ID).
 
@@ -211,7 +207,7 @@ Backups use the source database's schema version. The app restores backups from 
 
 | What you see | Likely cause | Fix |
 |---|---|---|
-| Card says "Google sign-in could not start…" / log `No credential available`, `DEVELOPER_ERROR`, `10: Developer console is not set up correctly` | Android client missing for this package + signing SHA-1, wrong package name, `GOOGLE_WEB_CLIENT_ID` is not a Web client of the same project, or no Google account on the phone | Compare `bash scripts/signing_info.sh` SHA-1 with the Android clients; check package name; check the Web client ID; add a Google account in phone Settings. Wait a few minutes after changes. SHA-256 alone is not enough. |
+| Card says "Google sign-in could not start…" / log `No credential available`, `DEVELOPER_ERROR`, `10: Developer console is not set up correctly` | Android client missing for this package + signing SHA-1, wrong package name, `GOOGLE_WEB_CLIENT_ID` is not a Web client of the same project, or no Google account on the phone | Compare the `./gradlew signingReport` SHA-1 with the Android clients; check package name; check the Web client ID; add a Google account in phone Settings. Wait a few minutes after changes. SHA-256 alone is not enough. |
 | Sign-in sheet closes silently (Android error `12500`, `SIGN_IN_FAILED`, or `12501`, `SIGN_IN_CANCELLED`) | `12501` is a real user cancel. `12500` is a setup problem: consent screen incomplete (missing support email) or SHA-1/package mismatch | Complete **Branding**; recheck SHA-1/package. The Credential Manager path of the current plugin may report these as "cancelled" instead of with the code. |
 | Google page: **Access blocked: Saddle has not completed the Google verification process** / `Error 403: access_denied` | Audience is **External** but status is **Testing** and this account is not a test user, or a sensitive scope was added | **Audience → Publish app**, or add the account under **Test users**. Remove any extra scope under **Data Access**. |
 | Google page: "Google hasn't verified this app" (warning, with *Advanced*) | An unverified app requests a sensitive/restricted scope | Saddle must request only `drive.appdata`. Remove other scopes. |

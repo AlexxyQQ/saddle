@@ -11,7 +11,11 @@ final class VehicleSettingsStarted extends VehicleSettingsEvent {
   const VehicleSettingsStarted();
 }
 
-final class VehicleSettingsModelPicked extends VehicleSettingsEvent {
+sealed class VehicleSettingsEditEvent extends VehicleSettingsEvent {
+  const VehicleSettingsEditEvent();
+}
+
+final class VehicleSettingsModelPicked extends VehicleSettingsEditEvent {
   const VehicleSettingsModelPicked(this.model);
 
   final VehicleModel? model;
@@ -20,7 +24,7 @@ final class VehicleSettingsModelPicked extends VehicleSettingsEvent {
   List<Object?> get props => [model];
 }
 
-final class VehicleSettingsRiderNameChanged extends VehicleSettingsEvent {
+final class VehicleSettingsRiderNameChanged extends VehicleSettingsEditEvent {
   const VehicleSettingsRiderNameChanged(this.value);
 
   final String value;
@@ -29,7 +33,7 @@ final class VehicleSettingsRiderNameChanged extends VehicleSettingsEvent {
   List<Object?> get props => [value];
 }
 
-final class VehicleSettingsLineOneChanged extends VehicleSettingsEvent {
+final class VehicleSettingsLineOneChanged extends VehicleSettingsEditEvent {
   const VehicleSettingsLineOneChanged(this.value);
 
   final String value;
@@ -38,7 +42,7 @@ final class VehicleSettingsLineOneChanged extends VehicleSettingsEvent {
   List<Object?> get props => [value];
 }
 
-final class VehicleSettingsLineTwoChanged extends VehicleSettingsEvent {
+final class VehicleSettingsLineTwoChanged extends VehicleSettingsEditEvent {
   const VehicleSettingsLineTwoChanged(this.value);
 
   final String value;
@@ -47,7 +51,7 @@ final class VehicleSettingsLineTwoChanged extends VehicleSettingsEvent {
   List<Object?> get props => [value];
 }
 
-final class VehicleSettingsOverspeedToggled extends VehicleSettingsEvent {
+final class VehicleSettingsOverspeedToggled extends VehicleSettingsEditEvent {
   const VehicleSettingsOverspeedToggled(this.enabled);
 
   final bool enabled;
@@ -56,7 +60,7 @@ final class VehicleSettingsOverspeedToggled extends VehicleSettingsEvent {
   List<Object?> get props => [enabled];
 }
 
-final class VehicleSettingsOverspeedChanged extends VehicleSettingsEvent {
+final class VehicleSettingsOverspeedChanged extends VehicleSettingsEditEvent {
   const VehicleSettingsOverspeedChanged(this.kmh);
 
   final int kmh;
@@ -65,7 +69,7 @@ final class VehicleSettingsOverspeedChanged extends VehicleSettingsEvent {
   List<Object?> get props => [kmh];
 }
 
-final class VehicleSettingsWeatherToggled extends VehicleSettingsEvent {
+final class VehicleSettingsWeatherToggled extends VehicleSettingsEditEvent {
   const VehicleSettingsWeatherToggled(this.enabled);
 
   final bool enabled;
@@ -74,7 +78,7 @@ final class VehicleSettingsWeatherToggled extends VehicleSettingsEvent {
   List<Object?> get props => [enabled];
 }
 
-final class VehicleSettingsPlaceToggled extends VehicleSettingsEvent {
+final class VehicleSettingsPlaceToggled extends VehicleSettingsEditEvent {
   const VehicleSettingsPlaceToggled(this.enabled);
 
   final bool enabled;
@@ -83,7 +87,7 @@ final class VehicleSettingsPlaceToggled extends VehicleSettingsEvent {
   List<Object?> get props => [enabled];
 }
 
-final class VehicleSettingsTurnsToggled extends VehicleSettingsEvent {
+final class VehicleSettingsTurnsToggled extends VehicleSettingsEditEvent {
   const VehicleSettingsTurnsToggled(this.enabled);
 
   final bool enabled;
@@ -92,7 +96,7 @@ final class VehicleSettingsTurnsToggled extends VehicleSettingsEvent {
   List<Object?> get props => [enabled];
 }
 
-final class VehicleSettingsCallerToggled extends VehicleSettingsEvent {
+final class VehicleSettingsCallerToggled extends VehicleSettingsEditEvent {
   const VehicleSettingsCallerToggled(this.enabled);
 
   final bool enabled;
@@ -101,7 +105,7 @@ final class VehicleSettingsCallerToggled extends VehicleSettingsEvent {
   List<Object?> get props => [enabled];
 }
 
-final class VehicleSettingsCallButtonsToggled extends VehicleSettingsEvent {
+final class VehicleSettingsCallButtonsToggled extends VehicleSettingsEditEvent {
   const VehicleSettingsCallButtonsToggled(this.enabled);
 
   final bool enabled;
@@ -110,7 +114,7 @@ final class VehicleSettingsCallButtonsToggled extends VehicleSettingsEvent {
   List<Object?> get props => [enabled];
 }
 
-final class VehicleSettingsRejectSmsToggled extends VehicleSettingsEvent {
+final class VehicleSettingsRejectSmsToggled extends VehicleSettingsEditEvent {
   const VehicleSettingsRejectSmsToggled(this.enabled);
 
   final bool enabled;
@@ -119,7 +123,8 @@ final class VehicleSettingsRejectSmsToggled extends VehicleSettingsEvent {
   List<Object?> get props => [enabled];
 }
 
-final class VehicleSettingsRejectMessageChanged extends VehicleSettingsEvent {
+final class VehicleSettingsRejectMessageChanged
+    extends VehicleSettingsEditEvent {
   const VehicleSettingsRejectMessageChanged(this.value);
 
   final String value;
@@ -128,7 +133,7 @@ final class VehicleSettingsRejectMessageChanged extends VehicleSettingsEvent {
   List<Object?> get props => [value];
 }
 
-final class VehicleSettingsNativeMusicToggled extends VehicleSettingsEvent {
+final class VehicleSettingsNativeMusicToggled extends VehicleSettingsEditEvent {
   const VehicleSettingsNativeMusicToggled(this.enabled);
 
   final bool enabled;
@@ -137,7 +142,8 @@ final class VehicleSettingsNativeMusicToggled extends VehicleSettingsEvent {
   List<Object?> get props => [enabled];
 }
 
-final class VehicleSettingsMessageCountsToggled extends VehicleSettingsEvent {
+final class VehicleSettingsMessageCountsToggled
+    extends VehicleSettingsEditEvent {
   const VehicleSettingsMessageCountsToggled(this.enabled);
 
   final bool enabled;
@@ -150,7 +156,8 @@ final class VehicleSettingsSendRequested extends VehicleSettingsEvent {
   const VehicleSettingsSendRequested();
 }
 
-final class VehicleSettingsPinnedDisplayChanged extends VehicleSettingsEvent {
+final class VehicleSettingsPinnedDisplayChanged
+    extends VehicleSettingsEditEvent {
   const VehicleSettingsPinnedDisplayChanged(this.pin);
 
   final DisplayPin pin;

@@ -53,58 +53,66 @@ class AppDatabase extends _$AppDatabase {
   MigrationStrategy get migration => MigrationStrategy(
     onCreate: (migrator) => migrator.createAll(),
     onUpgrade: (migrator, from, to) async {
-      if (from < 2) {
-        await migrator.addColumn(bikesTable, bikesTable.bleName);
-        await customStatement('UPDATE bikes SET ble_name = name');
+      if (from > to) {
+        throw StateError(
+          'Cannot downgrade database schema from version $from to $to.',
+        );
       }
-      if (from < 3) {
-        for (final column in <GeneratedColumn<Object>>[
-          bikesTable.registration,
-          bikesTable.purchaseDate,
-          bikesTable.purchaseOdometerKm,
-          bikesTable.tankLitres,
-          bikesTable.ratedKmpl,
-          bikesTable.learnedKmpl,
-          bikesTable.fullRangeKm,
-          bikesTable.lastServiceDate,
-          bikesTable.lastServiceOdometerKm,
-          bikesTable.serviceIntervalKm,
-          bikesTable.serviceIntervalMonths,
-          bikesTable.insuranceExpiry,
-          bikesTable.pucExpiry,
-          bikesTable.notes,
-        ]) {
-          await migrator.addColumn(bikesTable, column);
+      await transaction(() async {
+        if (from < 2) {
+          await migrator.addColumn(bikesTable, bikesTable.bleName);
+          await customStatement('UPDATE bikes SET ble_name = name');
         }
-      }
-      if (from < 4) {
-        await migrator.addColumn(samplesTable, samplesTable.latitude);
-        await migrator.addColumn(samplesTable, samplesTable.longitude);
-      }
-      if (from < 5) {
-        await migrator.addColumn(ridesTable, ridesTable.gpsM);
-        await migrator.createTable(routePointsTable);
-        await migrator.createTable(stopsTable);
-        await migrator.createIndex(routePointsRide);
-        await migrator.createIndex(stopsRide);
-      }
-      if (from < 6) {
-        await migrator.addColumn(
-          bikesTable,
-          bikesTable.fuelAnchorOdometerTenths,
-        );
-        await migrator.addColumn(bikesTable, bikesTable.fuelAnchorLitres);
-        await migrator.addColumn(ridesTable, ridesTable.unconnected);
-        await migrator.createTable(missedRidesTable);
-        await migrator.createTable(odometerMarksTable);
-        await customStatement(
-          'INSERT INTO odometer_marks (bike, odo, t) '
-          'SELECT bike, odo, t FROM readings WHERE odo > 0',
-        );
-      }
+        if (from < 3) {
+          for (final column in <GeneratedColumn<Object>>[
+            bikesTable.registration,
+            bikesTable.purchaseDate,
+            bikesTable.purchaseOdometerKm,
+            bikesTable.tankLitres,
+            bikesTable.ratedKmpl,
+            bikesTable.learnedKmpl,
+            bikesTable.fullRangeKm,
+            bikesTable.lastServiceDate,
+            bikesTable.lastServiceOdometerKm,
+            bikesTable.serviceIntervalKm,
+            bikesTable.serviceIntervalMonths,
+            bikesTable.insuranceExpiry,
+            bikesTable.pucExpiry,
+            bikesTable.notes,
+          ]) {
+            await migrator.addColumn(bikesTable, column);
+          }
+        }
+        if (from < 4) {
+          await migrator.addColumn(samplesTable, samplesTable.latitude);
+          await migrator.addColumn(samplesTable, samplesTable.longitude);
+        }
+        if (from < 5) {
+          await migrator.addColumn(ridesTable, ridesTable.gpsM);
+          await migrator.createTable(routePointsTable);
+          await migrator.createTable(stopsTable);
+          await migrator.createIndex(routePointsRide);
+          await migrator.createIndex(stopsRide);
+        }
+        if (from < 6) {
+          await migrator.addColumn(
+            bikesTable,
+            bikesTable.fuelAnchorOdometerTenths,
+          );
+          await migrator.addColumn(bikesTable, bikesTable.fuelAnchorLitres);
+          await migrator.addColumn(ridesTable, ridesTable.unconnected);
+          await migrator.createTable(missedRidesTable);
+          await migrator.createTable(odometerMarksTable);
+          await customStatement(
+            'INSERT INTO odometer_marks (bike, odo, t) '
+            'SELECT bike, odo, t FROM readings WHERE odo > 0',
+          );
+        }
+      });
     },
     beforeOpen: (details) async {
       await customStatement('PRAGMA foreign_keys = ON');
+      await customStatement('PRAGMA busy_timeout = 5000');
     },
   );
 }

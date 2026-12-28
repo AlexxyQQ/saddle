@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:drift/drift.dart' hide isNull;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -251,4 +253,95 @@ void main() {
         .getSingle();
     expect(version, db.schemaVersion);
   });
+
+  test('sets busy_timeout when opened', () async {
+    final db = AppDatabase(executor: NativeDatabase.memory());
+    addTearDown(db.close);
+    final timeout = await db
+        .customSelect('PRAGMA busy_timeout')
+        .map((row) => row.read<int>('timeout'))
+        .getSingle();
+    expect(timeout, 5000);
+  });
+
+  test('rejects opening a database from a newer schema version', () async {
+    final db = AppDatabase(
+      executor: NativeDatabase.memory(
+        setup: (raw) {
+          raw.userVersion = 99;
+        },
+      ),
+    );
+    addTearDown(db.close);
+    await expectLater(
+      db.customSelect('SELECT 1').get(),
+      throwsA(
+        isA<StateError>().having(
+          (e) => e.message,
+          'message',
+          contains('downgrade'),
+        ),
+      ),
+    );
+  });
+
+  test(
+    'rolls back partial schema changes when a migration step fails',
+    () async {
+      final dir = await Directory.systemTemp.createTemp('saddle_db_test_');
+      addTearDown(() => dir.delete(recursive: true));
+      final file = File('${dir.path}/migrate.sqlite');
+      final failing = AppDatabase(
+        executor: NativeDatabase(
+          file,
+          setup: (raw) {
+            raw
+              ..execute('CREATE TABLE samples (ride INTEGER, t INTEGER)')
+              ..execute(_Schema.rides)
+              ..execute(
+                'CREATE TABLE bikes (address TEXT NOT NULL, name TEXT, '
+                'model TEXT, added INTEGER NOT NULL, display_code INTEGER, '
+                'detected INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (address))',
+              )
+              ..userVersion = 1;
+          },
+        ),
+      );
+      await expectLater(
+        failing.customSelect('SELECT 1').get(),
+        throwsA(anything),
+      );
+      await failing.close();
+
+      final rawCheck = NativeDatabase(file);
+      await rawCheck.ensureOpen(_NoopQueryExecutorUser(schemaVersion: 1));
+      final version = await rawCheck.runSelect('PRAGMA user_version', const []);
+      final columns = await rawCheck.runSelect(
+        'PRAGMA table_info(bikes)',
+        const [],
+      );
+      final tables = await rawCheck.runSelect(
+        "SELECT name FROM sqlite_master WHERE type = 'table'",
+        const [],
+      );
+      await rawCheck.close();
+
+      expect(version.single['user_version'], 1);
+      expect(columns.map((row) => row['name']), isNot(contains('ble_name')));
+      expect(tables.map((row) => row['name']), isNot(contains('route_points')));
+    },
+  );
+}
+
+class _NoopQueryExecutorUser implements QueryExecutorUser {
+  _NoopQueryExecutorUser({required this.schemaVersion});
+
+  @override
+  final int schemaVersion;
+
+  @override
+  Future<void> beforeOpen(
+    QueryExecutor executor,
+    OpeningDetails details,
+  ) async {}
 }

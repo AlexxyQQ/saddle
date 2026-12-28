@@ -108,8 +108,6 @@ class VehicleCareMonitor implements ICareMonitor {
 
   @override
   Future<void> stop() async {
-    _restore?.cancel();
-    _restore = null;
     final telemetry = _telemetry?.cancel();
     final status = _status?.cancel();
     _telemetry = null;
@@ -119,6 +117,8 @@ class VehicleCareMonitor implements ICareMonitor {
     await telemetry;
     await status;
     await _draining;
+    _restore?.cancel();
+    _restore = null;
   }
 
   @override
@@ -160,10 +160,15 @@ class VehicleCareMonitor implements ICareMonitor {
     final settings = _settings.read();
     if (_bike != bike) {
       _endSession();
+      final reading = await _local.reading(bike: bike);
+      if (!_link.currentStatus.isConnected ||
+          _telemetry == null ||
+          _garage.current.selectedAddress != bike) {
+        _endSession();
+        return;
+      }
       _bike = bike;
-      _refuel = RefuelDetector(
-        level: (await _local.reading(bike: bike))?.fuelBars,
-      );
+      _refuel = RefuelDetector(level: reading?.fuelBars);
       _lowFuel = LowFuelWatch(limitKm: settings.clampedLowFuelKm);
     }
     final refuel = _refuel!;
@@ -285,6 +290,9 @@ class VehicleCareMonitor implements ICareMonitor {
       );
     } on Object catch (error, stack) {
       AppLogger.warning('Care text not sent', error: error, stackTrace: stack);
+      return;
+    }
+    if (_telemetry == null || !_link.currentStatus.isConnected) {
       return;
     }
     _restore?.cancel();

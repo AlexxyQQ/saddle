@@ -57,6 +57,11 @@ class PlatformChannels(private val context: Context, private val messenger: Bina
         CrashAlertChannel.attach(context, messenger)
     }
 
+    /** Engine teardown: stop the SMS/call-log worker so threads don't pile up per engine. */
+    fun shutdown() {
+        worker.shutdown()
+    }
+
     private fun onRideCall(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
             "isListenerEnabled" -> result.success(listenerEnabled())
@@ -99,7 +104,17 @@ class PlatformChannels(private val context: Context, private val messenger: Bina
                 )
             }
         }
-        if (background) worker.execute(run) else run.run()
+        if (background) {
+            if (worker.isShutdown) {
+                result.error(FAILED, "Channel shut down", null)
+                return
+            }
+            runCatching { worker.execute(run) }.onFailure {
+                result.error(FAILED, it.message, null)
+            }
+        } else {
+            run.run()
+        }
     }
 
     private fun listenerEnabled(): Boolean {

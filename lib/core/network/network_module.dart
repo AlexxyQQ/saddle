@@ -13,7 +13,7 @@ import 'network_constants.dart';
 @module
 abstract class NetworkModule {
   @Named(NetworkNames.apiBaseUrl)
-  String get apiBaseUrl => AppEnv.baseUrl;
+  String get apiBaseUrl => AppEnv.normalizeBaseUrl(url: AppEnv.baseUrl);
 
   @Named(NetworkNames.refreshDio)
   @lazySingleton
@@ -42,16 +42,17 @@ Dio buildBaseDio({
   required String baseUrl,
   List<Interceptor> interceptors = const [],
 }) {
+  final normalizedBaseUrl = AppEnv.normalizeBaseUrl(url: baseUrl);
   final dio = Dio(
     BaseOptions(
-      baseUrl: baseUrl,
+      baseUrl: normalizedBaseUrl,
       connectTimeout: ApiConstants.connectTimeout,
       sendTimeout: ApiConstants.sendTimeout,
       receiveTimeout: ApiConstants.receiveTimeout,
       headers: Map.of(ApiConstants.defaultHeaders),
     ),
   );
-  final devAdapter = createDevHttpClientAdapter(baseUrl: baseUrl);
+  final devAdapter = createDevHttpClientAdapter(baseUrl: normalizedBaseUrl);
   if (devAdapter != null) {
     dio.httpClientAdapter = devAdapter;
   }

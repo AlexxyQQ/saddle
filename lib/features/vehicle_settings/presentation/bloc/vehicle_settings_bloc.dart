@@ -31,124 +31,7 @@ class VehicleSettingsBloc
        _watchVehicleDisplayInfo = watchVehicleDisplayInfo,
        super(const VehicleSettingsState()) {
     on<VehicleSettingsStarted>(_start, transformer: restartable());
-    on<VehicleSettingsModelPicked>(
-      (event, emit) => _edit(
-        emit: emit,
-        change: (settings) => event.model == null && settings.detected
-            ? settings
-            : settings.copyWith(model: event.model, detected: false),
-      ),
-      transformer: sequential(),
-    );
-    on<VehicleSettingsRiderNameChanged>(
-      (event, emit) => _edit(
-        emit: emit,
-        change: (settings) => settings.copyWith(riderName: event.value),
-      ),
-      transformer: sequential(),
-    );
-    on<VehicleSettingsLineOneChanged>(
-      (event, emit) => _edit(
-        emit: emit,
-        change: (settings) => settings.copyWith(lineOne: event.value),
-      ),
-      transformer: sequential(),
-    );
-    on<VehicleSettingsLineTwoChanged>(
-      (event, emit) => _edit(
-        emit: emit,
-        change: (settings) => settings.copyWith(lineTwo: event.value),
-      ),
-      transformer: sequential(),
-    );
-    on<VehicleSettingsPinnedDisplayChanged>(
-      (event, emit) => _edit(
-        emit: emit,
-        change: (settings) => settings.copyWith(pinnedDisplay: event.pin),
-      ),
-      transformer: sequential(),
-    );
-    on<VehicleSettingsOverspeedToggled>(
-      (event, emit) => _edit(
-        emit: emit,
-        change: (settings) => settings.copyWith(
-          overspeedKmh: event.enabled
-              ? settings.overspeedKmh ?? VehicleSettings.defaultOverspeedKmh
-              : null,
-        ),
-      ),
-      transformer: sequential(),
-    );
-    on<VehicleSettingsOverspeedChanged>(
-      (event, emit) => _edit(
-        emit: emit,
-        change: (settings) => settings.copyWith(overspeedKmh: event.kmh),
-      ),
-      transformer: sequential(),
-    );
-    on<VehicleSettingsWeatherToggled>(
-      (event, emit) => _edit(
-        emit: emit,
-        change: (settings) => settings.copyWith(showWeather: event.enabled),
-      ),
-      transformer: sequential(),
-    );
-    on<VehicleSettingsPlaceToggled>(
-      (event, emit) => _edit(
-        emit: emit,
-        change: (settings) => settings.copyWith(showPlace: event.enabled),
-      ),
-      transformer: sequential(),
-    );
-    on<VehicleSettingsTurnsToggled>(
-      (event, emit) => _edit(
-        emit: emit,
-        change: (settings) => settings.copyWith(showTurns: event.enabled),
-      ),
-      transformer: sequential(),
-    );
-    on<VehicleSettingsCallerToggled>(
-      (event, emit) => _edit(
-        emit: emit,
-        change: (settings) => settings.copyWith(showCaller: event.enabled),
-      ),
-      transformer: sequential(),
-    );
-    on<VehicleSettingsCallButtonsToggled>(
-      (event, emit) => _edit(
-        emit: emit,
-        change: (settings) => settings.copyWith(callButtons: event.enabled),
-      ),
-      transformer: sequential(),
-    );
-    on<VehicleSettingsRejectSmsToggled>(
-      (event, emit) => _edit(
-        emit: emit,
-        change: (settings) => settings.copyWith(rejectSms: event.enabled),
-      ),
-      transformer: sequential(),
-    );
-    on<VehicleSettingsRejectMessageChanged>(
-      (event, emit) => _edit(
-        emit: emit,
-        change: (settings) => settings.copyWith(rejectSmsText: event.value),
-      ),
-      transformer: sequential(),
-    );
-    on<VehicleSettingsNativeMusicToggled>(
-      (event, emit) => _edit(
-        emit: emit,
-        change: (settings) => settings.copyWith(nativeMusic: event.enabled),
-      ),
-      transformer: sequential(),
-    );
-    on<VehicleSettingsMessageCountsToggled>(
-      (event, emit) => _edit(
-        emit: emit,
-        change: (settings) => settings.copyWith(messageCounts: event.enabled),
-      ),
-      transformer: sequential(),
-    );
+    on<VehicleSettingsEditEvent>(_onEdit, transformer: sequential());
     on<VehicleSettingsSendRequested>(_send, transformer: droppable());
   }
 
@@ -156,6 +39,66 @@ class VehicleSettingsBloc
   final SaveVehicleSettingsUseCase _saveVehicleSettings;
   final SendVehicleSettingsUseCase _sendVehicleSettings;
   final WatchVehicleDisplayInfoUseCase _watchVehicleDisplayInfo;
+
+  Future<void> _onEdit(
+    VehicleSettingsEditEvent event,
+    Emitter<VehicleSettingsState> emit,
+  ) => _edit(
+    emit: emit,
+    change: (settings) => switch (event) {
+      VehicleSettingsModelPicked(:final model) =>
+        model == null && settings.detected
+            ? settings
+            : settings.copyWith(model: model, detected: false),
+      VehicleSettingsRiderNameChanged(:final value) => settings.copyWith(
+        riderName: value,
+      ),
+      VehicleSettingsLineOneChanged(:final value) => settings.copyWith(
+        lineOne: value,
+      ),
+      VehicleSettingsLineTwoChanged(:final value) => settings.copyWith(
+        lineTwo: value,
+      ),
+      VehicleSettingsPinnedDisplayChanged(:final pin) => settings.copyWith(
+        pinnedDisplay: pin,
+      ),
+      VehicleSettingsOverspeedToggled(:final enabled) => settings.copyWith(
+        overspeedKmh: enabled
+            ? settings.overspeedKmh ?? VehicleSettings.defaultOverspeedKmh
+            : null,
+      ),
+      VehicleSettingsOverspeedChanged(:final kmh) => settings.copyWith(
+        overspeedKmh: kmh,
+      ),
+      VehicleSettingsWeatherToggled(:final enabled) => settings.copyWith(
+        showWeather: enabled,
+      ),
+      VehicleSettingsPlaceToggled(:final enabled) => settings.copyWith(
+        showPlace: enabled,
+      ),
+      VehicleSettingsTurnsToggled(:final enabled) => settings.copyWith(
+        showTurns: enabled,
+      ),
+      VehicleSettingsCallerToggled(:final enabled) => settings.copyWith(
+        showCaller: enabled,
+      ),
+      VehicleSettingsCallButtonsToggled(:final enabled) => settings.copyWith(
+        callButtons: enabled,
+      ),
+      VehicleSettingsRejectSmsToggled(:final enabled) => settings.copyWith(
+        rejectSms: enabled,
+      ),
+      VehicleSettingsRejectMessageChanged(:final value) => settings.copyWith(
+        rejectSmsText: value,
+      ),
+      VehicleSettingsNativeMusicToggled(:final enabled) => settings.copyWith(
+        nativeMusic: enabled,
+      ),
+      VehicleSettingsMessageCountsToggled(:final enabled) => settings.copyWith(
+        messageCounts: enabled,
+      ),
+    },
+  );
 
   Future<void> _start(
     VehicleSettingsStarted event,

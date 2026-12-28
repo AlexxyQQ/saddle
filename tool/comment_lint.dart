@@ -23,7 +23,7 @@ abstract final class CommentLint {
   static final directive = RegExp(
     r'^//\s*(?:brick:(?:(?:if|unless) [a-z_]\w*|end|repo-only)|'
     r'ignore(?:_for_file)?:\s*[a-z_]\w*(?:,\s*[a-z_]\w*)*|'
-    r'ignore_for_file:\s*type=lint|'
+    r'ignore(?:_for_file)?:\s*type=lint|'
     r'dart format (?:off|on)|'
     r'coverage:ignore-(?:file|line|start|end)|'
     r'@dart\s*=\s*\d+\.\d+)$',
@@ -48,8 +48,20 @@ abstract final class CommentLint {
       return;
     }
 
-    if ((mode.isEmpty || mode == '--base') &&
-        !LintConfig.isEnabled(rule: 'comments')) {
+    final bool enabled;
+    try {
+      if (mode == '--base' && !LintConfig.checkRulesBase(ref: args[1])) {
+        exitCode = 1;
+        return;
+      }
+      enabled = LintConfig.isEnabled(rule: 'comments');
+    } on FormatException catch (error) {
+      stderr.writeln(error.message);
+      exitCode = 1;
+      return;
+    }
+
+    if ((mode.isEmpty || mode == '--base') && !enabled) {
       stdout.writeln('Comment lint is disabled.');
       return;
     }
@@ -127,31 +139,40 @@ abstract final class CommentLint {
     required String ref,
     required Map<String, int> saved,
     String? path,
+    String label = 'comment baseline',
   }) {
     path ??= baselinePath;
-    final listing = Process.runSync('git', ['ls-tree', ref, '--', path]);
+    final listing = Process.runSync('git', [
+      'ls-tree',
+      '--end-of-options',
+      ref,
+      '--',
+      path,
+    ]);
     if (listing.exitCode != 0) {
-      stderr.writeln(
-        'Cannot inspect comment baseline at $ref: ${listing.stderr}',
-      );
+      stderr.writeln('Cannot inspect $label at $ref: ${listing.stderr}');
       return false;
     }
     if ((listing.stdout as String).isEmpty) {
       return true;
     }
 
-    final result = Process.runSync('git', ['show', '$ref:$path']);
+    final result = Process.runSync('git', [
+      'show',
+      '--end-of-options',
+      '$ref:$path',
+      '--',
+    ]);
     if (result.exitCode != 0) {
-      stderr.writeln('Cannot read comment baseline at $ref: ${result.stderr}');
+      stderr.writeln('Cannot read $label at $ref: ${result.stderr}');
       return false;
     }
     final previous = readBaseline(source: result.stdout as String);
     var accepted = true;
+    final title = '${label[0].toUpperCase()}${label.substring(1)}';
     for (final entry in saved.entries) {
       if (entry.value > (previous[entry.key] ?? 0)) {
-        stderr.writeln(
-          'Comment baseline grew for ${entry.key.split('\n').first}.',
-        );
+        stderr.writeln('$title grew for ${entry.key.split('\n').first}.');
         accepted = false;
       }
     }

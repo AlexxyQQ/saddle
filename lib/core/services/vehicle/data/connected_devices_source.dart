@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:injectable/injectable.dart';
 
+import '../../logger/data/app_logger.dart';
 import '../domain/entities/paired_vehicle.dart';
 import 'helpers/smart_xonnect_protocol.dart';
 
@@ -36,9 +37,21 @@ class ConnectedDevicesSource {
                 when SmartXonnectProtocol.isClusterName(name: name))
               PairedVehicle(address: address, name: name, bleName: name),
       ];
-    } on PlatformException {
+    } on PlatformException catch (error, stack) {
+      AppLogger.warning(
+        'Connected devices unavailable',
+        error: error,
+        stackTrace: stack,
+        name: 'ConnectedDevices',
+      );
       return const [];
-    } on MissingPluginException {
+    } on MissingPluginException catch (error, stack) {
+      AppLogger.warning(
+        'Bluetooth channel missing',
+        error: error,
+        stackTrace: stack,
+        name: 'ConnectedDevices',
+      );
       return const [];
     }
   }

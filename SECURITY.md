@@ -93,7 +93,7 @@ Logs are written to the console in debug builds and may be persisted to files an
 
 ## Platform hardening defaults
 
-- Android release: real signing key required for publishing, R8 + resource shrinking,
+- Android release: real signing key required (the build fails closed without `android/key.properties`), R8 + resource shrinking,
   Dart obfuscation (`--obfuscate --split-debug-info`), `allowBackup="false"` with
   exclude-all extraction rules, cleartext HTTP disabled (debug-only exception for
   emulator/localhost), no user-installed CAs trusted in release.

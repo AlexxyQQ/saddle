@@ -7,8 +7,9 @@ A small logging facade with pluggable sinks and built-in redaction.
 | `domain/logger_service.dart` | `ILoggerService` (`debug`/`info`/`warning`/`error`), pure Dart |
 | `data/logger_service.dart` | `LoggerService`: redacts every message and fans it out to sinks |
 | `data/app_logger.dart` | static `AppLogger` facade (also re-exports `ILoggerService`) |
+| `data/redacted_error.dart` | `RedactedError`: redacted message plus the original exception type name, passed to crash reporters |
 | `data/log_sinks.dart` | `LogEntry`, `ILogSink`, `ConsoleLogSink`, `ICrashReporter` + `CrashReporterSink` |
-| `data/log_redactor.dart` | `LogRedactor.redact()` (Bearer/Basic, JWTs, `password=`, `token=`, JSON secret fields) and `redactHeaders()` |
+| `data/log_redactor.dart` | `LogRedactor.redact()` (prefixed and camelCase secret keys, quoted/escaped JSON and key=value pairs, URL userinfo, Bearer/Basic tokens, JWTs; input is truncated at 16 KB) and `redactHeaders()` |
 | `data/app_logger_delegate.dart` | The DI `ILoggerService`: forwards to `AppLogger`, so the injected and static logger are always the same, inside the app scope |
 
 ## Behaviour

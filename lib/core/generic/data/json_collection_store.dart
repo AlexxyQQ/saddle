@@ -11,10 +11,13 @@ class JsonCollectionStore<T> {
     required this.idOf,
     required this.toJson,
     required this.fromJson,
-  }) : _store = store;
+  }) : _store = store,
+       _lock = _locks.putIfAbsent(key, AsyncLock.new);
+
+  static final Map<String, AsyncLock> _locks = {};
 
   final IPreferencesStore _store;
-  final AsyncLock _lock = AsyncLock();
+  final AsyncLock _lock;
 
   final String key;
   final String Function(T item) idOf;
@@ -67,10 +70,8 @@ class JsonCollectionStore<T> {
       final decoded = jsonDecode(raw) as List<dynamic>;
       final items = decoded.map((e) => fromJson(e as Map<String, dynamic>));
       return {for (final item in items) idOf(item): item};
-    } on FormatException catch (e) {
-      throw _unreadable(e);
-    } on TypeError catch (e) {
-      throw _unreadable(e);
+    } on Object catch (e, s) {
+      Error.throwWithStackTrace(_unreadable(e), s);
     }
   }
 

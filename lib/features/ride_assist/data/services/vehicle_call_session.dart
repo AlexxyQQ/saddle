@@ -63,6 +63,8 @@ class VehicleCallSession implements ICallSession {
   bool _phoneRinging = false;
   bool _phoneInCall = false;
   bool _pushing = false;
+  bool _rejectingWithSms = false;
+  int _generation = 0;
 
   String? get caller => _shownCaller;
 
@@ -91,16 +93,34 @@ class VehicleCallSession implements ICallSession {
         stackTrace: stack,
       ),
     );
-    _telemetry = _link.telemetry.listen(_onTelemetry);
+    _telemetry = _link.telemetry.listen(
+      _onTelemetry,
+      onError: (Object error, StackTrace stack) => AppLogger.warning(
+        'Call telemetry failed',
+        error: error,
+        stackTrace: stack,
+      ),
+    );
   }
 
   @override
   Future<void> stop() async {
+    _generation++;
     _stopRinging();
     _idle?.cancel();
     _idle = null;
     _removal?.cancel();
     _removal = null;
+    _trackedCaller = null;
+    _shownCaller = null;
+    _earlyNotificationCaller = null;
+    _frame = null;
+    _outgoing = false;
+    _switch = null;
+    _phoneRinging = false;
+    _phoneInCall = false;
+    _pushing = false;
+    _rejectingWithSms = false;
     final notices = _notices?.cancel();
     final telemetry = _telemetry?.cancel();
     _notices = null;
@@ -318,29 +338,58 @@ class VehicleCallSession implements ICallSession {
           _logFailure(action: 'Accept call', result: result);
         }
       case CallButton.reject || CallButton.rejectWithSms:
-        final outgoing = _outgoing;
-        final result = await _repository.endCall();
-        if (result.isLeft()) {
-          _logFailure(action: 'End call', result: result);
+        final sendSms =
+            button == CallButton.rejectWithSms &&
+            settings.rejectSms &&
+            !_outgoing;
+        if (sendSms && _rejectingWithSms) {
           return;
         }
-        await onCallEnded();
-        if (button == CallButton.rejectWithSms &&
-            settings.rejectSms &&
-            !outgoing) {
-          await _textLastCaller(message: settings.rejectMessage);
+        if (sendSms) {
+          _rejectingWithSms = true;
+        }
+        final generation = _generation;
+        try {
+          final result = await _repository.endCall();
+          if (result.isLeft()) {
+            _logFailure(action: 'End call', result: result);
+            return;
+          }
+          await onCallEnded();
+          if (sendSms && generation == _generation) {
+            await _textLastCaller(
+              message: settings.rejectMessage,
+              generation: generation,
+            );
+          }
+        } finally {
+          if (sendSms && generation == _generation) {
+            _rejectingWithSms = false;
+          }
         }
       case CallButton.voiceAssistant:
         break;
     }
   }
 
-  Future<void> _textLastCaller({required String message}) async {
+  Future<void> _textLastCaller({
+    required String message,
+    required int generation,
+  }) async {
     for (var attempt = 0; attempt < smsAttempts; attempt++) {
+      if (generation != _generation) {
+        return;
+      }
       if (attempt > 0) {
         await Future<void>.delayed(_smsRetry);
       }
+      if (generation != _generation) {
+        return;
+      }
       final lookup = await _repository.lastCallNumber(within: lastCallerWindow);
+      if (generation != _generation) {
+        return;
+      }
       if (lookup.isLeft()) {
         _logFailure(action: 'Call log lookup', result: lookup);
         return;
@@ -430,9 +479,11 @@ class VehicleCallSession implements ICallSession {
       return;
     }
     _pushing = true;
+    final generation = _generation;
     unawaited(
       _link
           .send(frame: frame)
+          .timeout(const Duration(seconds: 5))
           .catchError(
             (Object error, StackTrace stack) => AppLogger.warning(
               'Caller frame not sent',
@@ -440,7 +491,11 @@ class VehicleCallSession implements ICallSession {
               stackTrace: stack,
             ),
           )
-          .whenComplete(() => _pushing = false),
+          .whenComplete(() {
+            if (generation == _generation) {
+              _pushing = false;
+            }
+          }),
     );
   }
 

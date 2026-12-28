@@ -10,18 +10,21 @@ class MyService {
   MyService({required NavigationService nav}) : _nav = nav;
   final NavigationService _nav;
 
-  Future<void> openDashboard() => _nav.push(const DashboardRoute());
+  Future<void> openDashboard() =>
+      _nav.navigateToPath(path: AppPaths.dashboard);
 }
 ```
 
-Use `navigateToPath` for allowlisted notification destinations. It reuses a
-destination already in the stack and can set the initial route before the
-navigator mounts. Pass trusted app paths to all path-based helpers.
+`navigateToPath({required String path, OnNavigationFailure? onFailure})` is the
+only navigation method. It reuses a destination already in the stack and can
+set the initial route before the navigator mounts. Pass trusted app paths
+(for example allowlisted notification destinations). Unknown paths go to
+`onFailure`; other errors (such as a router that is not mounted yet) are
+rethrown after the path is buffered.
 
-`current` and `checkIfAlreadyOpened` inspect the active page, including nested
-pages. `maybePop` and `popForced` start with the active navigator, including
-pageless overlays. `closeSpecificRoute` searches the active stack hierarchy by
-page name.
+`hasPendingPath` reports a buffered path and `openPendingPath()` retries it; a
+successful `navigateToPath` clears the buffer. `NotificationTapRouter` keeps its
+own launch destination until navigation succeeds.
 
 ## Presenting modals
 

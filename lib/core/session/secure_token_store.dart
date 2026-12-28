@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:injectable/injectable.dart';
 
+import '../error/app_exception.dart';
 import '../generic/data/async_lock.dart';
 import '../storage/key_value_stores.dart';
 import 'session.dart';
@@ -25,12 +26,32 @@ class SecureTokenStore implements ITokenStore {
       return _cache;
     }
     final pair = await _secureStore.read(key: pairKey);
-    if (pair != null) {
-      final data = jsonDecode(pair) as Map<String, dynamic>;
-      _cache = AuthTokens(
-        accessToken: data['access'] as String,
-        refreshToken: data['refresh'] as String?,
-      );
+    if (pair == null) {
+      _cache = null;
+    } else {
+      try {
+        final data = jsonDecode(pair) as Map<String, dynamic>;
+        final accessToken = data['access'] as String;
+        final refreshToken = data['refresh'] as String?;
+        _cache = accessToken.isEmpty
+            ? null
+            : AuthTokens(
+                accessToken: accessToken,
+                refreshToken: refreshToken == null || refreshToken.isEmpty
+                    ? null
+                    : refreshToken,
+              );
+      } catch (e, s) {
+        _cache = null;
+        Error.throwWithStackTrace(
+          StorageException(
+            debugMessage:
+                'SecureTokenStore.read($pairKey) could not decode payload',
+            cause: e,
+          ),
+          s,
+        );
+      }
     }
     _loaded = true;
     return _cache;

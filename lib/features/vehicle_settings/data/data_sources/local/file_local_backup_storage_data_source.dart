@@ -35,13 +35,15 @@ class FileLocalBackupStorageDataSource
     required DateTime at,
     required int keep,
   }) async {
+    File? tempFile;
     try {
       final folder = await _backupDirectory();
       final name = _fileName(at: at);
       final targetPath = '${folder.path}${Platform.pathSeparator}$name';
-      final tempFile = File('$targetPath.tmp');
+      tempFile = File('$targetPath.tmp');
       await tempFile.writeAsBytes(bytes, flush: true);
       final savedFile = await tempFile.rename(targetPath);
+      tempFile = null;
       await _prune(folder: folder, keep: keep);
       return LocalBackupFileModel(
         path: savedFile.path,
@@ -50,8 +52,10 @@ class FileLocalBackupStorageDataSource
         createdAt: at,
       );
     } on AppException {
+      await _deleteQuietly(file: tempFile);
       rethrow;
     } on Object catch (error) {
+      await _deleteQuietly(file: tempFile);
       throw StorageException(cause: error);
     }
   }
@@ -155,6 +159,19 @@ class FileLocalBackupStorageDataSource
     }
   }
 
+  Future<void> _deleteQuietly({required File? file}) async {
+    if (file == null) {
+      return;
+    }
+    try {
+      if (file.existsSync()) {
+        await file.delete();
+      }
+    } on Object {
+      return;
+    }
+  }
+
   String _fileName({required DateTime at}) {
     final utc = at.toUtc();
     final year = utc.year.toString().padLeft(4, '0');
@@ -195,7 +212,17 @@ class FileLocalBackupStorageDataSource
         ms == null) {
       return null;
     }
-    return DateTime.utc(year, month, day, hour, minute, second, ms).toLocal();
+    final parsed = DateTime.utc(year, month, day, hour, minute, second, ms);
+    if (parsed.year != year ||
+        parsed.month != month ||
+        parsed.day != day ||
+        parsed.hour != hour ||
+        parsed.minute != minute ||
+        parsed.second != second ||
+        parsed.millisecond != ms) {
+      return null;
+    }
+    return parsed.toLocal();
   }
 
   String _baseName({required String path}) {

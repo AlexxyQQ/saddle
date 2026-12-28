@@ -42,4 +42,35 @@ void main() {
     );
     expect(ready, isFalse);
   });
+
+  test('concurrent initialize calls resolve options once', () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    var calls = 0;
+    FirebaseOptions options() {
+      calls++;
+      return real.copyWith(projectId: 'YOUR_PROJECT_ID');
+    }
+
+    final results = await Future.wait([
+      FirebaseSetup.initialize(options: options),
+      FirebaseSetup.initialize(options: options),
+    ]);
+
+    expect(results, [false, false]);
+    expect(calls, 1);
+  });
+
+  test('a failed initialize can be retried', () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    var calls = 0;
+    FirebaseOptions options() {
+      calls++;
+      throw UnsupportedError('no options');
+    }
+
+    await FirebaseSetup.initialize(options: options);
+    await FirebaseSetup.initialize(options: options);
+
+    expect(calls, 2);
+  });
 }

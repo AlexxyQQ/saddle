@@ -25,10 +25,11 @@ class FirebaseAnalyticsDestination implements IAnalyticsDestination {
 
   @override
   Future<void> setUserId({required String? userId}) async {
-    if (FirebaseSetup.isReady) {
-      await _analytics.setUserId(id: userId);
-    }
     _userId = userId;
+    if (!FirebaseSetup.isReady) {
+      return;
+    }
+    await _analytics.setUserId(id: userId);
   }
 
   @override
@@ -49,12 +50,15 @@ class FirebaseAnalyticsDestination implements IAnalyticsDestination {
           parameters: parameters,
         );
       } else {
-        await _analytics.logEvent(name: event.name, parameters: parameters);
+        await _analytics.logEvent(
+          name: _mapper.eventName(event: event),
+          parameters: parameters,
+        );
       }
     }
     if (skipped > 0) {
-      AppLogger.debug(
-        'Skipped $skipped events queued under another user',
+      AppLogger.warning(
+        'Dropped $skipped events queued under another user',
         name: 'FirebaseAnalytics',
       );
     }

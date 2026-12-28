@@ -82,7 +82,14 @@ class LinkVehicleSearchKeeper implements IVehicleSearchKeeper {
         onError: (Object error, StackTrace stack) =>
             _warn(what: 'Garage stream failed', error: error, stack: stack),
       ),
-      _link.status.listen(_onLink),
+      _link.status.listen(
+        _onLink,
+        onError: (Object error, StackTrace stack) => _warn(
+          what: 'Link status stream failed',
+          error: error,
+          stack: stack,
+        ),
+      ),
       _repository.signals().listen(
         _onSignal,
         onError: (Object error, StackTrace stack) =>
@@ -94,13 +101,19 @@ class LinkVehicleSearchKeeper implements IVehicleSearchKeeper {
   }
 
   @override
-  @disposeMethod
   Future<void> stop() async {
     _retryTimer?.cancel();
     _retryTimer = null;
     final subscriptions = _subscriptions ?? const [];
     _subscriptions = null;
     await Future.wait([for (final sub in subscriptions) sub.cancel()]);
+  }
+
+  @override
+  @disposeMethod
+  Future<void> dispose() async {
+    await stop();
+    await _statuses.close();
   }
 
   void _onEnabled(bool enabled) {
@@ -186,14 +199,16 @@ class LinkVehicleSearchKeeper implements IVehicleSearchKeeper {
     );
     if (next != _status) {
       _status = next;
-      _statuses.add(next);
+      if (!_statuses.isClosed) {
+        _statuses.add(next);
+      }
     }
     _keepLinked();
   }
 
   void _keepLinked() {
     final vehicle = _vehicle;
-    if (!_enabled || vehicle == null || _suspended) {
+    if (_subscriptions == null || !_enabled || vehicle == null || _suspended) {
       _retryTimer?.cancel();
       _retryTimer = null;
       return;
@@ -216,10 +231,14 @@ class LinkVehicleSearchKeeper implements IVehicleSearchKeeper {
     } on Object catch (error, stack) {
       _target = null;
       _warn(what: 'Background connect failed', error: error, stack: stack);
-      _retryTimer = Timer(_retry, () {
-        _retryTimer = null;
-        _keepLinked();
-      });
+      if (_subscriptions != null) {
+        _retryTimer = Timer(_retry, () {
+          _retryTimer = null;
+          if (_subscriptions != null) {
+            _keepLinked();
+          }
+        });
+      }
     } finally {
       _dialing = false;
     }

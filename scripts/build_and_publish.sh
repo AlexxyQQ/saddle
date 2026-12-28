@@ -69,6 +69,7 @@ IPA_OUT="$OUT_DIR/${BASE_NAME}-unsigned.ipa"
 SUMS_OUT="$OUT_DIR/SHA256SUMS.txt"
 
 command -v flutter >/dev/null 2>&1 || die "flutter is not on PATH"
+command -v git >/dev/null 2>&1 || die "git is not on PATH"
 [ -f "$ENV_FILE" ] || die "$ENV_FILE is missing (copy from env/prod.example.json)"
 
 if [ "$SKIP_ANDROID" = 0 ]; then
@@ -79,6 +80,23 @@ if [ "$SKIP_IOS" = 0 ]; then
   [ "$(uname -s)" = "Darwin" ] || die "Building an iOS IPA requires macOS and Xcode (use --skip-ios elsewhere)"
   command -v zip >/dev/null 2>&1 || die "zip is not on PATH"
 fi
+
+# Fail closed: a release must never ship the placeholder Firebase config that
+# scripts/firebase_init.sh creates. Run `flutterfire configure` first.
+for f in \
+  android/app/google-services.json \
+  ios/Runner/GoogleService-Info.plist \
+  firebase.json \
+  lib/config/firebase/firebase_options.dart; do
+  [ -f "$f" ] || die "$f is missing (run 'flutterfire configure'; never ship placeholder Firebase config)"
+  ! grep -q 'YOUR_' "$f" || die "$f still contains YOUR_ placeholders (run 'flutterfire configure')"
+done
+
+# The release tag must point at exactly what was built: clean tree, HEAD on the remote.
+[ -z "$(git status --porcelain)" ] || die "Working tree is not clean; commit or stash changes before releasing"
+RELEASE_SHA="$(git rev-parse HEAD)"
+git fetch --quiet origin 2>/dev/null || echo "Warning: could not fetch origin; push check uses cached remote refs" >&2
+[ -n "$(git branch -r --contains "$RELEASE_SHA" 2>/dev/null)" ] || die "HEAD ($RELEASE_SHA) is not pushed to any remote branch; push it first"
 
 if [ "$DRY_RUN" = 0 ]; then
   command -v gh >/dev/null 2>&1 || die "GitHub CLI (gh) is not installed (brew install gh && gh auth login)"
@@ -95,7 +113,13 @@ if [ "$DRY_RUN" = 1 ]; then
   exit 0
 fi
 
-bash scripts/firebase_init.sh
+echo ""
+echo "==> Running code generation..."
+flutter pub get --enforce-lockfile
+dart run build_runner build --delete-conflicting-outputs
+dart run easy_localization:generate \
+  -S assets/translations -s en-GB.json -f keys \
+  -O lib/config/constants/gen -o locale_keys.g.dart
 
 rm -rf "$OUT_DIR"
 mkdir -p "$OUT_DIR"
@@ -180,6 +204,7 @@ if gh release view "$TAG" >/dev/null 2>&1; then
   echo "Updated existing GitHub release $TAG."
 else
   gh release create "$TAG" "${ASSETS[@]}" \
+    --target "$RELEASE_SHA" \
     --title "Saddle $TAG" \
     --notes "$NOTES" \
     --generate-notes

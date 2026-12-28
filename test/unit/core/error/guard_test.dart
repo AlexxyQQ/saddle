@@ -6,6 +6,7 @@ import 'package:saddle/core/error/app_exception.dart';
 import 'package:saddle/core/error/failure.dart';
 import 'package:saddle/core/error/guard.dart';
 import 'package:saddle/core/error/guard_error_hook.dart';
+import 'package:saddle/core/error/guard_stream.dart';
 
 void main() {
   test('returns Right on success', () async {
@@ -100,4 +101,83 @@ void main() {
     expect(result.getLeft().toNullable(), const Failure.unknown());
     expect(reported, same(error));
   });
+
+  test('internal exceptions are reported with their cause', () async {
+    final cause = StateError('disk');
+    final reported = <Object>[];
+    final cases = <AppException>[
+      ParseException(cause: cause),
+      StorageException(cause: cause),
+      UnknownException(cause: cause),
+    ];
+
+    for (final exception in cases) {
+      await runZoned(
+        () => guard<void>(() async => throw exception),
+        zoneValues: {
+          GuardErrorHook: (Object error, StackTrace _) => reported.add(error),
+        },
+      );
+    }
+
+    expect(reported, [cause, cause, cause]);
+  });
+
+  test('an internal exception without a cause reports itself', () async {
+    Object? reported;
+    const exception = StorageException();
+
+    await runZoned(
+      () => guard<void>(() async => throw exception),
+      zoneValues: {
+        GuardErrorHook: (Object error, StackTrace _) => reported = error,
+      },
+    );
+
+    expect(reported, same(exception));
+  });
+
+  test('expected exceptions are not reported', () async {
+    var reports = 0;
+    final expected = <AppException>[
+      const NetworkException(),
+      const NotFoundException(),
+      BluetoothException(reason: BluetoothFailureReason.values.first),
+    ];
+
+    for (final exception in expected) {
+      await runZoned(
+        () => guard<void>(() async => throw exception),
+        zoneValues: {GuardErrorHook: (Object _, StackTrace _) => reports++},
+      );
+    }
+
+    expect(reports, 0);
+  });
+
+  test(
+    'guardStream reports internal exceptions and keeps others quiet',
+    () async {
+      final cause = StateError('db');
+      final reported = <Object>[];
+
+      final failures = await runZoned(
+        () => guardStream<int>(
+          Stream<int>.fromFutures([
+            Future<int>.error(StorageException(cause: cause)),
+            Future<int>.error(const NetworkException()),
+            Future<int>.error(
+              BluetoothException(reason: BluetoothFailureReason.values.first),
+            ),
+          ]),
+        ).map<Object>((_) => 0).handleError((Object e) => e).toList(),
+        zoneValues: {
+          GuardErrorHook: (Object error, StackTrace _) => reported.add(error),
+        },
+      );
+
+      expect(failures, isEmpty);
+      expect(reported, [cause]);
+    },
+  );
 }

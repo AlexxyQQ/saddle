@@ -28,7 +28,7 @@ class CallControl(private val context: Context) {
     }
 
     fun sendSms(number: String, text: String): Boolean {
-        val sms = smsManager()
+        val sms = smsManager() ?: return false
         val parts = sms.divideMessage(text)
         if (parts.size > 1) {
             sms.sendMultipartTextMessage(number, null, parts, null, null)
@@ -52,7 +52,7 @@ class CallControl(private val context: Context) {
     }
 
     @Suppress("DEPRECATION")
-    private fun smsManager(): SmsManager =
+    private fun smsManager(): SmsManager? =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             context.getSystemService(SmsManager::class.java)
         } else {

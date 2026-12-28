@@ -51,7 +51,7 @@ class VehicleRideRecorder implements IRideRecorder {
        _activity = activity,
        _clock = clock,
        _zone = zone {
-    Rx.combineLatest2(
+    _activitySubscription = Rx.combineLatest2(
       _recording,
       _fix,
       (bool recording, LocationFix fix) => RideActivity(
@@ -106,14 +106,18 @@ class VehicleRideRecorder implements IRideRecorder {
   };
 
   final _lock = AsyncLock();
+  final Zone _callbackZone = Zone.current;
   final _turns = <RideTurn>[];
+  final _saving = <Future<void>>{};
 
+  late final StreamSubscription<RideActivity> _activitySubscription;
   StreamSubscription<VehicleTelemetry>? _telemetry;
   StreamSubscription<VehicleLinkStatus>? _status;
   StreamSubscription<GeoFix>? _positions;
   StreamSubscription<LocationSignal>? _signals;
   Timer? _retry;
   bool _tracking = false;
+  bool _disposed = false;
   int _retries = 0;
   int _heardAt = 0;
   TrackFilter? _filter;
@@ -130,27 +134,43 @@ class VehicleRideRecorder implements IRideRecorder {
   @override
   bool get isRecording => _recording.value;
 
+  bool get isSaving => _saving.isNotEmpty;
+
   @override
   Stream<bool> watchRecording() => _recording.stream.distinct();
 
   @override
   void start() {
-    if (_ticker != null) {
+    if (_ticker != null || _disposed) {
       return;
     }
     final bike = _garage.current.selectedAddress;
     if (bike != null) {
       unawaited(_adopt(bike: bike));
     }
-    _telemetry = _link.telemetry.listen((_) => _telemetryAt = _now());
-    _status = _link.status.listen((status) {
-      if (status.isConnected) {
-        unawaited(_lock.synchronized(_prewarm));
-      } else {
-        _telemetryAt = null;
-        unawaited(_lock.synchronized(_end));
-      }
-    });
+    _telemetry = _link.telemetry.listen(
+      (_) => _telemetryAt = _now(),
+      onError: (Object error, StackTrace stack) => AppLogger.warning(
+        'Ride telemetry stream failed',
+        error: error,
+        stackTrace: stack,
+      ),
+    );
+    _status = _link.status.listen(
+      (status) {
+        if (status.isConnected) {
+          unawaited(_lock.synchronized(_prewarm));
+        } else {
+          _telemetryAt = null;
+          unawaited(_lock.synchronized(_end));
+        }
+      },
+      onError: (Object error, StackTrace stack) => AppLogger.warning(
+        'Ride link status stream failed',
+        error: error,
+        stackTrace: stack,
+      ),
+    );
     _ticker = Timer.periodic(
       const Duration(milliseconds: RideMath.sampleMs),
       (_) => unawaited(_lock.synchronized(_tick)),
@@ -168,6 +188,20 @@ class VehicleRideRecorder implements IRideRecorder {
     _status = null;
     await telemetry;
     await _lock.synchronized(_end);
+    while (_saving.isNotEmpty) {
+      await Future.wait(List.of(_saving));
+    }
+  }
+
+  @override
+  @disposeMethod
+  Future<void> dispose() async {
+    _disposed = true;
+    await stop();
+    await _activitySubscription.cancel();
+    await _recording.close();
+    await _track.close();
+    await _fix.close();
   }
 
   Future<void> _prewarm() async {
@@ -249,12 +283,14 @@ class VehicleRideRecorder implements IRideRecorder {
     _retries = 0;
     _track.add(const RideTrack());
     _fix.add(LocationFix.searching);
-    _signals = _places.watchSignals().listen(
-      _onSignal,
-      onError: (Object error, StackTrace stack) => AppLogger.warning(
-        'Ride location signals unavailable',
-        error: error,
-        stackTrace: stack,
+    _signals = _callbackZone.run(
+      () => _places.watchSignals().listen(
+        _onSignal,
+        onError: (Object error, StackTrace stack) => AppLogger.warning(
+          'Ride location signals unavailable',
+          error: error,
+          stackTrace: stack,
+        ),
       ),
     );
     _openFixes();
@@ -271,20 +307,29 @@ class VehicleRideRecorder implements IRideRecorder {
   }
 
   void _openFixes() {
+    if (_disposed || _fix.isClosed) {
+      return;
+    }
     _heardAt = _now();
-    _positions = _places.watchFixes().listen(
-      _onPosition,
-      onError: _onFixError,
-      onDone: () {
-        _positions = null;
-        _fix.add(LocationFix.unavailable);
-        _scheduleReopen();
-      },
+    _positions = _callbackZone.run(
+      () => _places.watchFixes().listen(
+        _onPosition,
+        onError: _onFixError,
+        onDone: () {
+          _positions = null;
+          if (!_fix.isClosed) {
+            _fix.add(LocationFix.unavailable);
+          }
+          _scheduleReopen();
+        },
+      ),
     );
   }
 
   void _onFixError(Object error, StackTrace stack) {
-    _fix.add(LocationFix.unavailable);
+    if (!_fix.isClosed) {
+      _fix.add(LocationFix.unavailable);
+    }
     if (_retries == 0) {
       AppLogger.warning(
         'Ride location unavailable',
@@ -296,22 +341,33 @@ class VehicleRideRecorder implements IRideRecorder {
   }
 
   void _scheduleReopen() {
-    if (!_tracking || _retry != null) {
+    if (!_tracking || _disposed || _retry != null) {
       return;
     }
     final backoff = firstRetry * (1 << _retries.clamp(0, 4));
     _retries++;
-    _retry = Timer(backoff < maxRetry ? backoff : maxRetry, _reopenFixes);
+    _retry = _callbackZone.run(
+      () => Timer(
+        backoff < maxRetry ? backoff : maxRetry,
+        () => unawaited(_lock.synchronized(_reopenFixes)),
+      ),
+    );
   }
 
-  void _reopenFixes() {
+  Future<void> _reopenFixes() async {
     _retry?.cancel();
     _retry = null;
-    if (!_tracking || (_positions != null && !_places.canReopenFixes())) {
+    if (!_tracking ||
+        _disposed ||
+        (_positions != null && !_places.canReopenFixes())) {
       return;
     }
-    unawaited(_positions?.cancel());
+    final previous = _positions;
     _positions = null;
+    await previous?.cancel();
+    if (!_tracking || _disposed || _positions != null) {
+      return;
+    }
     _openFixes();
   }
 
@@ -328,7 +384,7 @@ class VehicleRideRecorder implements IRideRecorder {
       return;
     }
     _retries = 0;
-    _reopenFixes();
+    unawaited(_lock.synchronized(_reopenFixes));
   }
 
   void _onPosition(GeoFix fix) {
@@ -481,20 +537,20 @@ class VehicleRideRecorder implements IRideRecorder {
     if (summary == null || !RideMath.worthKeeping(summary: summary)) {
       return;
     }
-    unawaited(
-      _save(
-        params: SaveRideParams(
-          summary: summary,
-          samples: trimmed,
-          demo: false,
-          turns: kept,
-          route: track?.points ?? const [],
-          stops: track?.stops ?? const [],
-          bike: _bike,
-        ),
-        from: from,
+    final save = _save(
+      params: SaveRideParams(
+        summary: summary,
+        samples: trimmed,
+        demo: false,
+        turns: kept,
+        route: track?.points ?? const [],
+        stops: track?.stops ?? const [],
+        bike: _bike,
       ),
+      from: from,
     );
+    _saving.add(save);
+    unawaited(save.whenComplete(() => _saving.remove(save)));
   }
 
   Future<void> _save({

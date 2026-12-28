@@ -60,6 +60,8 @@ class VehicleCallerSharing implements ICallerSharing {
   String? _address;
   bool _authorized = false;
   bool _ancsSent = false;
+  int _ancsGeneration = 0;
+  int? _sendingAncsGeneration;
   bool _pausedCycle = false;
 
   @override
@@ -81,14 +83,42 @@ class VehicleCallerSharing implements ICallerSharing {
       return;
     }
     _subscriptions = [
-      _link.status.listen((status) => _sync(link: status)),
-      _link.models.listen((_) => _onStateChanged()),
-      _remote.authorized().listen((authorized) {
-        _authorized = authorized && _address != null;
-        _publish();
-        _onStateChanged();
-      }),
-      _calls.changes.listen((_) => _syncPause()),
+      _link.status.listen(
+        (status) => _sync(link: status),
+        onError: (Object error, StackTrace stack) => AppLogger.warning(
+          'Caller sharing link status failed',
+          error: error,
+          stackTrace: stack,
+        ),
+      ),
+      _link.models.listen(
+        (_) => _onStateChanged(),
+        onError: (Object error, StackTrace stack) => AppLogger.warning(
+          'Caller sharing model stream failed',
+          error: error,
+          stackTrace: stack,
+        ),
+      ),
+      _remote.authorized().listen(
+        (authorized) {
+          _authorized = authorized && _address != null;
+          _publish();
+          _onStateChanged();
+        },
+        onError: (Object error, StackTrace stack) => AppLogger.warning(
+          'Caller sharing authorization stream failed',
+          error: error,
+          stackTrace: stack,
+        ),
+      ),
+      _calls.changes.listen(
+        (_) => _syncPause(),
+        onError: (Object error, StackTrace stack) => AppLogger.warning(
+          'Caller sharing call state failed',
+          error: error,
+          stackTrace: stack,
+        ),
+      ),
     ];
     _sync(link: _link.currentStatus);
   }
@@ -109,10 +139,14 @@ class VehicleCallerSharing implements ICallerSharing {
       _address = address;
       _authorized = false;
       _ancsSent = false;
+      _ancsGeneration++;
+      _sendingAncsGeneration = null;
       unawaited(_share(address: address));
     }
     if (!link.isConnected) {
       _ancsSent = false;
+      _ancsGeneration++;
+      _sendingAncsGeneration = null;
     }
     _publish();
     _onStateChanged();
@@ -126,6 +160,7 @@ class VehicleCallerSharing implements ICallerSharing {
   void _maybeSendAncs() {
     if (!_status.isActive ||
         _ancsSent ||
+        _sendingAncsGeneration == _ancsGeneration ||
         !_link.currentStatus.isConnected ||
         !_link.currentModel.capabilities.ancsControl) {
       return;
@@ -139,19 +174,29 @@ class VehicleCallerSharing implements ICallerSharing {
     if (frame == null) {
       return;
     }
-    _ancsSent = true;
-    unawaited(_sendAncs(frame: frame));
+    unawaited(_sendAncs(frame: frame, generation: _ancsGeneration));
   }
 
-  Future<void> _sendAncs({required List<int> frame}) async {
+  Future<void> _sendAncs({
+    required List<int> frame,
+    required int generation,
+  }) async {
+    _sendingAncsGeneration = generation;
     try {
       await _link.send(frame: frame);
+      if (generation == _ancsGeneration && _link.currentStatus.isConnected) {
+        _ancsSent = true;
+      }
     } on Object catch (error, stack) {
       AppLogger.warning(
         'ANCS control frame not sent',
         error: error,
         stackTrace: stack,
       );
+    } finally {
+      if (_sendingAncsGeneration == generation) {
+        _sendingAncsGeneration = null;
+      }
     }
   }
 
@@ -194,7 +239,9 @@ class VehicleCallerSharing implements ICallerSharing {
       return;
     }
     _status = next;
-    _changes.add(next);
+    if (!_changes.isClosed) {
+      _changes.add(next);
+    }
   }
 
   @override

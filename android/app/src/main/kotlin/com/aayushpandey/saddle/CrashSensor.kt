@@ -19,6 +19,7 @@ import kotlin.math.sqrt
 class CrashSensor(context: Context, private val emit: (Map<String, Any>) -> Unit) : SensorEventListener {
     private val manager = context.getSystemService(SensorManager::class.java)
     private val sensor = manager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+    private val lock = Any()
     private var thread: HandlerThread? = null
     private var windowStart = 0L
     private var count = 0
@@ -30,10 +31,16 @@ class CrashSensor(context: Context, private val emit: (Map<String, Any>) -> Unit
 
     fun start(): Boolean {
         val accelerometer = sensor ?: return false
-        if (thread != null) return true
-        val worker = HandlerThread("saddle-crash-sensor").also { it.start() }
-        thread = worker
-        resetWindow()
+        val worker = synchronized(lock) {
+            if (thread != null) return true
+            resetWindow()
+            burstStart = 0L
+            burstPeak = 0.0
+            HandlerThread("saddle-crash-sensor").also {
+                it.start()
+                thread = it
+            }
+        }
         val registered = manager?.registerListener(
             this,
             accelerometer,
@@ -46,9 +53,15 @@ class CrashSensor(context: Context, private val emit: (Map<String, Any>) -> Unit
 
     fun stop() {
         manager?.unregisterListener(this)
-        thread?.quitSafely()
-        thread = null
-        burstStart = 0L
+        val worker = synchronized(lock) {
+            val active = thread
+            thread = null
+            resetWindow()
+            burstStart = 0L
+            burstPeak = 0.0
+            active
+        }
+        worker?.quitSafely()
     }
 
     override fun onSensorChanged(event: SensorEvent) {
@@ -57,36 +70,41 @@ class CrashSensor(context: Context, private val emit: (Map<String, Any>) -> Unit
                 event.values[2] * event.values[2]).toDouble(),
         ) / SensorManager.GRAVITY_EARTH
         val now = System.currentTimeMillis()
-        count++
-        sum += g
-        sumSquares += g * g
-        if (now - windowStart >= MOTION_MS) {
-            val mean = sum / count
-            emit(
-                mapOf(
+        var motion: Map<String, Any>? = null
+        var impact: Map<String, Any>? = null
+        synchronized(lock) {
+            if (thread == null) return
+            count++
+            sum += g
+            sumSquares += g * g
+            if (now - windowStart >= MOTION_MS) {
+                val mean = sum / count
+                motion = mapOf(
                     "type" to "motion",
                     "atMs" to now,
                     "deviationG" to sqrt(max(0.0, sumSquares / count - mean * mean)),
-                ),
-            )
-            resetWindow(now)
-        }
-        if (g >= CANDIDATE_G) {
-            if (burstStart == 0L) {
-                burstStart = now
-                burstPeak = g
-            } else {
-                burstPeak = max(burstPeak, g)
+                )
+                resetWindow(now)
+            }
+            if (g >= CANDIDATE_G) {
+                if (burstStart == 0L) {
+                    burstStart = now
+                    burstPeak = g
+                } else {
+                    burstPeak = max(burstPeak, g)
+                }
+            }
+            if (burstStart != 0L && now - burstStart >= BURST_MS) {
+                if (now - lastImpactAt >= MIN_GAP_MS) {
+                    impact = mapOf("type" to "impact", "atMs" to burstStart, "peakG" to burstPeak)
+                    lastImpactAt = now
+                }
+                burstStart = 0L
+                burstPeak = 0.0
             }
         }
-        if (burstStart != 0L && now - burstStart >= BURST_MS) {
-            if (now - lastImpactAt >= MIN_GAP_MS) {
-                emit(mapOf("type" to "impact", "atMs" to burstStart, "peakG" to burstPeak))
-                lastImpactAt = now
-            }
-            burstStart = 0L
-            burstPeak = 0.0
-        }
+        motion?.let(emit)
+        impact?.let(emit)
     }
 
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit

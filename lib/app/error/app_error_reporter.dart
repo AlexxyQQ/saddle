@@ -44,13 +44,14 @@ final class AppErrorReporter {
     stackTrace: stackTrace,
   );
 
-  void onZoneError(Object error, StackTrace stackTrace) => _report(
-    source: 'zone',
-    message: 'Uncaught zone error',
-    error: error,
-    stackTrace: stackTrace,
-    fatal: true,
-  );
+  void onZoneError(Object error, StackTrace stackTrace, {bool fatal = false}) =>
+      _report(
+        source: 'zone',
+        message: 'Uncaught zone error',
+        error: error,
+        stackTrace: stackTrace,
+        fatal: fatal,
+      );
 
   void _report({
     required String source,

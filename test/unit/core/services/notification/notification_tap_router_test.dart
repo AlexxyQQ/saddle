@@ -1,3 +1,6 @@
+import 'dart:isolate';
+import 'dart:ui';
+
 import 'package:awesome_notifications/awesome_notifications.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
@@ -199,6 +202,143 @@ void main() {
         'c': 'plain',
         'd': null,
         'e': '{broken',
+      },
+    );
+  });
+
+  group('port registration', () {
+    const portName = 'saddle.notification_actions';
+
+    test('a stale mapping from a previous engine is replaced', () async {
+      final stale = ReceivePort();
+      addTearDown(stale.close);
+      expect(
+        IsolateNameServer.registerPortWithName(stale.sendPort, portName),
+        isTrue,
+      );
+
+      await router.start();
+
+      await onAction(actionFor({'type': 'home'}));
+      await pumpEventQueue();
+      verifyOpened(1);
+    });
+
+    test('dispose removes the mapping', () async {
+      await router.start();
+      router.dispose();
+
+      expect(IsolateNameServer.lookupPortByName(portName), isNull);
+    });
+
+    test(
+      'only primitives cross the port and bad messages are logged',
+      () async {
+        await router.start();
+        final port = IsolateNameServer.lookupPortByName(portName)!;
+        final reply = ReceivePort();
+        addTearDown(reply.close);
+
+        port.send(<String, Object?>{
+          'payload': <String, String?>{'type': 'home'},
+          'id': 1,
+          'buttonKey': null,
+          'reply': reply.sendPort,
+        });
+        await reply.first;
+        await pumpEventQueue();
+        verifyOpened(1);
+
+        final badReply = ReceivePort();
+        addTearDown(badReply.close);
+        port
+          ..send('not a map')
+          ..send(<String, Object?>{'payload': 5, 'reply': badReply.sendPort});
+        await badReply.first;
+        await pumpEventQueue();
+
+        verify(
+          () => logger.error(
+            any(),
+            error: any(named: 'error'),
+            stackTrace: any(named: 'stackTrace'),
+          ),
+        ).called(2);
+      },
+    );
+  });
+
+  group('launch destination retention', () {
+    test('is kept when navigation fails and retried later', () async {
+      when(
+        () =>
+            awesome.getInitialNotificationAction(removeFromActionEvents: true),
+      ).thenAnswer((_) async => actionFor({'type': 'home'}));
+      await router.start();
+      when(
+        () => navigation.navigateToPath(
+          path: any(named: 'path'),
+          onFailure: any(named: 'onFailure'),
+        ),
+      ).thenThrow(StateError('router not mounted'));
+
+      await router.openPendingLaunchDestination();
+      verifyOpened(1);
+
+      when(
+        () => navigation.navigateToPath(
+          path: any(named: 'path'),
+          onFailure: any(named: 'onFailure'),
+        ),
+      ).thenAnswer((_) async {});
+      await router.openPendingLaunchDestination();
+      await router.openPendingLaunchDestination();
+
+      verifyOpened(1);
+    });
+
+    test('a live tap that fails is held for the launch hook', () async {
+      await router.start();
+      when(
+        () => navigation.navigateToPath(
+          path: any(named: 'path'),
+          onFailure: any(named: 'onFailure'),
+        ),
+      ).thenThrow(StateError('router not mounted'));
+      await onAction(actionFor({'type': 'home'}));
+      await pumpEventQueue();
+
+      when(
+        () => navigation.navigateToPath(
+          path: any(named: 'path'),
+          onFailure: any(named: 'onFailure'),
+        ),
+      ).thenAnswer((_) async {});
+      await router.openPendingLaunchDestination();
+
+      verifyOpened(2);
+    });
+
+    test('rememberLaunchPayload resolves through the allowlist', () async {
+      router
+        ..rememberLaunchPayload(payload: {'type': 'unknown'})
+        ..rememberLaunchPayload(payload: {'route': 'home'});
+
+      await router.openPendingLaunchDestination();
+
+      verifyOpened(1);
+    });
+
+    test(
+      'rememberLaunchPayload does not override an existing launch',
+      () async {
+        router
+          ..rememberLaunchPayload(payload: {'type': 'home'})
+          ..rememberLaunchPayload(payload: {'type': 'other'});
+
+        await router.openPendingLaunchDestination();
+
+        verifyOpened(1);
       },
     );
   });

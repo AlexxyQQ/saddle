@@ -39,6 +39,8 @@ class ReactiveBleVehicleDataSource implements IVehicleRemoteDataSource {
 
   StreamSubscription<DiscoveredDevice>? _scan;
   StreamSubscription<ConnectionStateUpdate>? _connection;
+  Completer<void>? _pendingConnect;
+  int _connectGeneration = 0;
 
   @override
   Future<VehicleModel> scan() async {
@@ -82,6 +84,8 @@ class ReactiveBleVehicleDataSource implements IVehicleRemoteDataSource {
         reason: BluetoothFailureReason.deviceNotFound,
         cause: error,
       );
+    } on AppException {
+      rethrow;
     } on Exception catch (error) {
       throw BluetoothException(
         reason:
@@ -100,10 +104,20 @@ class ReactiveBleVehicleDataSource implements IVehicleRemoteDataSource {
 
   @override
   Future<void> connect({required String vehicleId}) async {
+    final generation = ++_connectGeneration;
+    _completePendingConnect();
     await _ensureReady();
-    await disconnect();
-    final connected = Completer<void>();
-    _connection = _ble
+    if (generation != _connectGeneration) {
+      throw _superseded();
+    }
+    final previous = _connection;
+    _connection = null;
+    await previous?.cancel();
+    if (generation != _connectGeneration) {
+      throw _superseded();
+    }
+    final connected = _pendingConnect = Completer<void>();
+    final subscription = _ble
         .connectToDevice(id: vehicleId, connectionTimeout: _setupTimeout)
         .listen(
           (update) {
@@ -129,18 +143,35 @@ class ReactiveBleVehicleDataSource implements IVehicleRemoteDataSource {
             }
           },
         );
+    _connection = subscription;
     try {
       await connected.future.timeout(_setupTimeout);
+      if (generation != _connectGeneration) {
+        await _cancelSubscription(subscription);
+        throw _superseded();
+      }
       if (defaultTargetPlatform == TargetPlatform.android) {
         await _ble.requestMtu(
           deviceId: vehicleId,
           mtu: SmartXonnectProtocol.mtu,
         );
+        if (generation != _connectGeneration) {
+          await _cancelSubscription(subscription);
+          throw _superseded();
+        }
       }
       await _ble.discoverAllServices(vehicleId);
+      if (generation != _connectGeneration) {
+        await _cancelSubscription(subscription);
+        throw _superseded();
+      }
       final service = SmartXonnectProtocol.clusterService(
         services: await _ble.getDiscoveredServices(vehicleId),
       );
+      if (generation != _connectGeneration) {
+        await _cancelSubscription(subscription);
+        throw _superseded();
+      }
       final writable = SmartXonnectProtocol.isWritable(service: service);
       if (!writable) {
         throw const BluetoothException(
@@ -148,21 +179,53 @@ class ReactiveBleVehicleDataSource implements IVehicleRemoteDataSource {
         );
       }
     } on AppException {
-      await disconnect();
+      await _cancelSubscription(subscription);
       rethrow;
     } on Exception catch (error) {
-      await disconnect();
+      await _cancelSubscription(subscription);
+      if (generation != _connectGeneration) {
+        throw _superseded();
+      }
       throw BluetoothException(
         reason: BluetoothFailureReason.connectionFailed,
         cause: error,
       );
+    } finally {
+      if (identical(_pendingConnect, connected)) {
+        _pendingConnect = null;
+      }
     }
   }
 
   @override
   Future<void> disconnect() async {
-    await _connection?.cancel();
+    _connectGeneration++;
+    _completePendingConnect();
+    final previous = _connection;
     _connection = null;
+    await previous?.cancel();
+  }
+
+  void _completePendingConnect() {
+    final pending = _pendingConnect;
+    _pendingConnect = null;
+    if (pending != null && !pending.isCompleted) {
+      pending.completeError(_superseded());
+    }
+  }
+
+  BluetoothException _superseded() => const BluetoothException(
+    reason: BluetoothFailureReason.connectionFailed,
+    debugMessage: 'superseded',
+  );
+
+  Future<void> _cancelSubscription(
+    StreamSubscription<ConnectionStateUpdate> subscription,
+  ) async {
+    if (identical(_connection, subscription)) {
+      _connection = null;
+    }
+    await subscription.cancel();
   }
 
   Future<void> _ensureReady() async {

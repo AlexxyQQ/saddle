@@ -6,6 +6,7 @@ import 'package:injectable/injectable.dart';
 
 import '../../../../../core/error/app_exception.dart';
 import '../../../../../core/network/dio_exception_mapper.dart';
+import '../../helpers/drive_backup_codec.dart';
 import '../../helpers/drive_failure_mapper.dart';
 import '../../models/drive_backup_file_model.dart';
 
@@ -102,7 +103,10 @@ class DriveFilesDataSource {
         }
         return DriveBackupFileModel(id: id, name: name);
       }
-      final next = _nextOffset(range: response.headers.value('range'));
+      final next = _nextOffset(
+        range: response.headers.value('range'),
+        length: bytes.length,
+      );
       stalls = next > offset ? 0 : stalls + 1;
       if (stalls >= maxStalls) {
         throw const NetworkException(debugMessage: 'upload stalled');
@@ -111,22 +115,43 @@ class DriveFilesDataSource {
     }
   });
 
-  Future<Uint8List> download({required String token, required String id}) =>
-      _map(() async {
-        final response = await _dio.get<List<int>>(
-          '$filesPath/${Uri.encodeComponent(id)}',
-          queryParameters: {'alt': 'media'},
-          options: Options(
-            headers: _headers(token: token),
-            responseType: ResponseType.bytes,
-          ),
+  Future<Uint8List> download({
+    required String token,
+    required String id,
+  }) => _map(() async {
+    final response = await _dio.get<ResponseBody>(
+      '$filesPath/${Uri.encodeComponent(id)}',
+      queryParameters: {'alt': 'media'},
+      options: Options(
+        headers: _headers(token: token),
+        responseType: ResponseType.stream,
+      ),
+    );
+    final contentLength = int.tryParse(
+      response.headers.value(Headers.contentLengthHeader) ?? '',
+    );
+    if (contentLength != null && contentLength > DriveBackupCodec.maxBytes) {
+      await response.data?.stream.listen(null).cancel();
+      throw const ValidationException(statusCode: DriveFailureMapper.tooLarge);
+    }
+    final body = response.data;
+    if (body == null) {
+      throw const ParseException(debugMessage: 'download');
+    }
+    final builder = BytesBuilder(copy: false);
+    await for (final chunk in body.stream) {
+      builder.add(chunk);
+      if (builder.length > DriveBackupCodec.maxBytes) {
+        throw const ValidationException(
+          statusCode: DriveFailureMapper.tooLarge,
         );
-        final data = response.data;
-        if (data == null || data.isEmpty) {
-          throw const ParseException(debugMessage: 'download');
-        }
-        return Uint8List.fromList(data);
-      });
+      }
+    }
+    if (builder.isEmpty) {
+      throw const ParseException(debugMessage: 'download');
+    }
+    return builder.takeBytes();
+  });
 
   Future<void> delete({required String token, required String id}) =>
       _map(() async {
@@ -153,13 +178,13 @@ class DriveFilesDataSource {
     return uri;
   }
 
-  int _nextOffset({required String? range}) {
+  int _nextOffset({required String? range, required int length}) {
     if (range == null) {
       return 0;
     }
     final match = RegExp(r'^bytes=0-(\d+)$').firstMatch(range.trim());
     final last = match == null ? null : int.tryParse(match.group(1)!);
-    if (last == null) {
+    if (last == null || last < 0 || last >= length) {
       throw const ParseException(debugMessage: 'upload range');
     }
     return last + 1;

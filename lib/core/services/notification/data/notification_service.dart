@@ -35,6 +35,7 @@ class NotificationService {
   final ILoggerService _logger;
 
   StreamSubscription<RemoteMessage>? _foreground;
+  StreamSubscription<RemoteMessage>? _opened;
   bool _initialized = false;
   Future<void>? _initializing;
 
@@ -52,10 +53,12 @@ class NotificationService {
   Future<void> _initialize() async {
     try {
       await _display.initialize();
-      await _taps.start();
+      await _startTaps();
       _push.registerBackgroundHandler(handler: FcmBackgroundHandler.handle);
       _foreground = _push.onMessage.listen(_onForegroundMessage);
+      _opened = _push.onMessageOpenedApp.listen(_onMessageOpened);
       _tokens.start();
+      await _rememberInitialMessage();
       _initialized = true;
     } catch (_) {
       await dispose();
@@ -64,10 +67,40 @@ class NotificationService {
     _logger.info('NotificationService initialized.');
   }
 
+  Future<void> _startTaps() async {
+    try {
+      await _taps.start();
+    } catch (e, s) {
+      _logger.error(
+        'Notification tap routing unavailable',
+        error: e,
+        stackTrace: s,
+      );
+    }
+  }
+
+  Future<void> _rememberInitialMessage() async {
+    try {
+      final message = await _push.getInitialMessage();
+      if (message != null) {
+        _taps.rememberLaunchPayload(payload: message.data);
+      }
+    } catch (e, s) {
+      _logger.error(
+        'Could not read the launch notification',
+        error: e,
+        stackTrace: s,
+      );
+    }
+  }
+
   @disposeMethod
   Future<void> dispose() async {
+    _initialized = false;
     await _foreground?.cancel();
     _foreground = null;
+    await _opened?.cancel();
+    _opened = null;
     _taps.dispose();
     await _tokens.dispose();
   }
@@ -98,4 +131,7 @@ class NotificationService {
 
   Future<void> _onForegroundMessage(RemoteMessage message) =>
       showNotification(message: message);
+
+  Future<void> _onMessageOpened(RemoteMessage message) =>
+      _taps.openFromPayload(payload: message.data);
 }

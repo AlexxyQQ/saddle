@@ -5,6 +5,7 @@ import 'package:injectable/injectable.dart';
 
 import '../../../../core/error/failure.dart';
 import '../../../../core/error/typedef.dart';
+import '../../../../core/services/logger/data/app_logger.dart';
 import '../../domain/entities/local_backup_status.dart';
 import '../../domain/usecases/backup_locally_use_case.dart';
 import '../../domain/usecases/export_local_backup_use_case.dart';
@@ -31,9 +32,35 @@ class LocalBackupCubit extends Cubit<LocalBackupState> {
        _setAutoBackup = setAutoBackup,
        super(LocalBackupState(status: status.current)) {
     _statuses = watchStatus().listen(
-      (next) => emit(state.withStatus(status: next)),
+      (next) {
+        if (!isClosed) {
+          emit(state.withStatus(status: next));
+        }
+      },
+      onError: (Object error, StackTrace stackTrace) => AppLogger.warning(
+        'Local backup status stream failed',
+        error: error,
+        stackTrace: stackTrace,
+      ),
     );
-    unawaited(status());
+    unawaited(
+      status()
+          .then(
+            (result) => result.match(
+              (failure) => AppLogger.warning(
+                'Local backup status refresh failed: ${failure.messageKey}',
+              ),
+              (_) {},
+            ),
+          )
+          .catchError(
+            (Object error, StackTrace stackTrace) => AppLogger.warning(
+              'Local backup status refresh failed',
+              error: error,
+              stackTrace: stackTrace,
+            ),
+          ),
+    );
   }
 
   final BackupLocallyUseCase _backup;

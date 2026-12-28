@@ -82,6 +82,66 @@ void main() {
       );
     });
 
+    test('keeps bare numeric database ids and large-ish counts', () {
+      expect(
+        sanitizer.parameters(
+          raw: {
+            'item_id': '1234567890123',
+            'order': '12345678',
+            'big': 123456789,
+          },
+        ),
+        {'item_id': '1234567890123', 'order': '12345678', 'big': 123456789},
+      );
+    });
+
+    test('drops phone-shaped values only when they look like phones', () {
+      expect(
+        sanitizer.parameters(
+          raw: {
+            'a': '+9779812345678',
+            'b': '(415) 555-2671',
+            'c': '415-555-2671',
+          },
+        ),
+        isEmpty,
+      );
+    });
+
+    test('drops long integers that look like phone, SSN or card numbers', () {
+      expect(
+        sanitizer.parameters(
+          raw: {'a': 9779812345678, 'b': 4111111111111111, 'c': 1234567890},
+        ),
+        isEmpty,
+      );
+    });
+
+    test('drops personal-data keys including concatenated forms', () {
+      final raw = {
+        for (final key in [
+          'name',
+          'first_name',
+          'lastname',
+          'username',
+          'useremail',
+          'fullname',
+          'city',
+          'zip',
+          'street',
+          'country',
+          'url',
+          'uri',
+          'jwt',
+          'session',
+          'cvv',
+          'account',
+        ])
+          key: 'x',
+      };
+      expect(sanitizer.parameters(raw: raw), isEmpty);
+    });
+
     test('keeps at most 25 parameters', () {
       final raw = {for (var i = 0; i < 40; i++) 'p$i': i};
       expect(sanitizer.parameters(raw: raw), hasLength(25));
@@ -102,6 +162,25 @@ void main() {
       expect(sanitizer.userId(raw: '+9779812345678'), isNull);
       expect(sanitizer.userId(raw: 'Jane Doe'), isNull);
       expect(sanitizer.userId(raw: ''), isNull);
+      expect(sanitizer.userId(raw: '555-123-4567'), isNull);
+    });
+
+    test('accepts bare numeric database ids', () {
+      expect(sanitizer.userId(raw: '12345678'), '12345678');
+      expect(sanitizer.userId(raw: '9779812345678'), '9779812345678');
+    });
+  });
+
+  group('screenName', () {
+    test('keeps route names', () {
+      expect(sanitizer.screenName(raw: 'TodoListRoute'), 'TodoListRoute');
+    });
+
+    test('drops names carrying personal or credential data', () {
+      expect(sanitizer.screenName(raw: 'jane@example.com'), isNull);
+      expect(sanitizer.screenName(raw: 'https://x.io/a?code=1'), isNull);
+      expect(sanitizer.screenName(raw: '+977 981-234-5678'), isNull);
+      expect(sanitizer.screenName(raw: 'eyJhbGciOiJIUzI1NiJ9.x.y'), isNull);
     });
   });
 

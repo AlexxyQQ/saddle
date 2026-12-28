@@ -18,12 +18,23 @@ final class LocalAnalyticsDestination implements IAnalyticsDestination {
 
   final IAnalyticsStorage _storage;
   final AsyncLock _lock = AsyncLock();
+  String? _userId;
 
   @override
   String get id => 'local';
 
   @override
-  Future<void> setUserId({required String? userId}) async {}
+  Future<void> setUserId({required String? userId}) =>
+      _lock.synchronized(() async {
+        final previous = _userId;
+        _userId = userId;
+        if (previous == null || previous == userId) {
+          return;
+        }
+        for (final key in await _historyKeys()) {
+          await _storage.delete(key: key);
+        }
+      });
 
   @override
   Future<void> send({required List<AnalyticsEvent> events}) =>

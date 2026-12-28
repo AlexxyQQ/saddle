@@ -50,6 +50,7 @@ class VehicleWeatherSync implements IWeatherDisplaySync, IVehicleReadyTask {
   StreamSubscription<bool>? _turns;
   Timer? _timer;
   WeatherReport? _last;
+  DateTime? _lastAt;
   bool _refreshing = false;
   bool _weatherScreenOn = false;
 
@@ -61,8 +62,22 @@ class VehicleWeatherSync implements IWeatherDisplaySync, IVehicleReadyTask {
       return;
     }
     _link.addReadyTask(task: this);
-    _status = _link.status.listen(_onStatus);
-    _turns = _navigation.changes.listen(_onNavigation);
+    _status = _link.status.listen(
+      _onStatus,
+      onError: (Object error, StackTrace stack) => AppLogger.warning(
+        'Weather link status stream failed',
+        error: error,
+        stackTrace: stack,
+      ),
+    );
+    _turns = _navigation.changes.listen(
+      _onNavigation,
+      onError: (Object error, StackTrace stack) => AppLogger.warning(
+        'Weather navigation stream failed',
+        error: error,
+        stackTrace: stack,
+      ),
+    );
   }
 
   @override
@@ -98,6 +113,7 @@ class VehicleWeatherSync implements IWeatherDisplaySync, IVehicleReadyTask {
       final settings = _readSettings();
       if (!settings.showWeather && !settings.showPlace) {
         _last = null;
+        _lastAt = null;
         _ambient.update(conditions: const AmbientConditions());
         return;
       }
@@ -113,6 +129,7 @@ class VehicleWeatherSync implements IWeatherDisplaySync, IVehicleReadyTask {
         return;
       }
       _last = report;
+      _lastAt = DateTime.now();
       final conditions = report.conditions;
       _ambient.update(
         conditions: AmbientConditions(
@@ -166,11 +183,14 @@ class VehicleWeatherSync implements IWeatherDisplaySync, IVehicleReadyTask {
     if (frames.isEmpty) {
       return;
     }
-    if (switched) {
-      _weatherScreenOn = true;
-    }
     try {
       await _link.sendAll(frames: frames);
+      if (switched &&
+          _status != null &&
+          _link.currentStatus.isConnected &&
+          !_navigation.active) {
+        _weatherScreenOn = true;
+      }
     } on Object catch (error, stack) {
       AppLogger.warning(
         'Weather frames not sent',
@@ -199,7 +219,11 @@ class VehicleWeatherSync implements IWeatherDisplaySync, IVehicleReadyTask {
       return;
     }
     final last = _last;
-    if (last != null) {
+    final lastAt = _lastAt;
+    if (_status != null &&
+        last != null &&
+        lastAt != null &&
+        DateTime.now().difference(lastAt) < _interval * 2) {
       unawaited(_send(report: last, settings: _readSettings()));
     }
   }

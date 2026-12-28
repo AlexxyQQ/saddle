@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:get_it/get_it.dart';
 
+import '../../../../../app/router/app_router.gr.dart';
 import '../../../../../config/constants/gen/locale_keys.g.dart';
 import '../../../../../config/constants/paths/app_path.dart';
 import '../../../../../core/presentation/presentation_exports.dart';
@@ -66,7 +67,12 @@ class _PermissionScreenState extends State<PermissionScreen> {
       return;
     }
     _finished = true;
-    unawaited(context.router.maybePop(true));
+    final router = context.router;
+    if (router.canPop()) {
+      unawaited(router.maybePop(true));
+    } else {
+      unawaited(router.replaceAll([const SplashRoute()]));
+    }
   }
 
   void _showReAskDialog(AppPermission permission) {

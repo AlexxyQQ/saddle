@@ -8,4 +8,6 @@ abstract interface class IVehicleSearchKeeper {
   void start();
 
   Future<void> stop();
+
+  Future<void> dispose();
 }

@@ -5,6 +5,7 @@ import 'package:logger/logger.dart';
 
 import 'enums/log_level.dart';
 import 'log_redactor.dart';
+import 'redacted_error.dart';
 
 export 'enums/log_level.dart';
 
@@ -107,10 +108,14 @@ class CrashReporterSink implements ILogSink {
       case LogLevel.warning:
         _reporter.log(reason);
       case LogLevel.error:
-        final error = entry.redactedError;
-        if (error == null) {
+        final message = entry.redactedError;
+        if (message == null) {
           _reporter.log(reason);
         } else {
+          final error = RedactedError(
+            typeName: entry.error.runtimeType.toString(),
+            message: message,
+          );
           unawaited(
             _reporter
                 .recordError(error, entry.stackTrace, reason: reason)

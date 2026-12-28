@@ -37,7 +37,7 @@ Push notifications (Firebase Cloud Messaging) rendered as local notifications
    request: the token is POSTed once, not once per trigger. It is also
    re-registered on FCM token refresh.
 4. Logout hook: `unregisterAndDelete()` unregisters the token
-   (`DELETE devices/push-token`) and deletes it locally so the next user never
+   (`DELETE devices/push-token`; a failed call is kept in `NotificationPreferences` and replayed on the next sync) and deletes it locally so the next user never
    receives the previous user's pushes.
 
 The token itself is never logged. The platform sent with the token is
@@ -57,7 +57,7 @@ When the app is launched by tapping a notification there is no router yet, so
 `initialize()` only **stores** the allowlisted destination. The splash screen
 (`SplashScreen._navigate`, after it replaces itself with the first screen)
 calls `INotificationLaunch.openPendingLaunchDestination()`, which opens that
-destination once and clears it. A live tap that arrives first supersedes the
+destination and clears it once navigation succeeds (it is kept if the router is not ready). Taps on OS-tray FCM notifications (`onMessageOpenedApp`, `getInitialMessage`) use the same allowlist. Remote notification images are shown only for `https` URLs. A live tap that arrives first supersedes the
 stored one. If you replace the splash, call it from whatever screen first has a
 mounted router.
 

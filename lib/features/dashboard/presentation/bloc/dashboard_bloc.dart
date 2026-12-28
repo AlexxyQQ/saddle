@@ -5,6 +5,7 @@ import 'package:equatable/equatable.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:injectable/injectable.dart';
 
+import '../../../../core/services/logger/data/app_logger.dart';
 import '../../../../core/services/vehicle/domain/enums/vehicle_link_status.dart';
 import '../../domain/usecases/connect_vehicle_session_use_case.dart';
 import '../../domain/usecases/disconnect_vehicle_session_use_case.dart';
@@ -109,6 +110,11 @@ class DashboardBloc extends Bloc<DashboardEvent, DashboardState> {
           add(const _ParkingRequested());
         }
       },
+      onError: (error, stackTrace) => AppLogger.warning(
+        'Dashboard vehicle status stream failed',
+        error: error,
+        stackTrace: stackTrace,
+      ),
     );
     final telemetry = emit.onEach(
       _watchVehicleTelemetry(),
@@ -119,10 +125,20 @@ class DashboardBloc extends Bloc<DashboardEvent, DashboardState> {
           lastKnownAt: null,
         ),
       ),
+      onError: (error, stackTrace) => AppLogger.warning(
+        'Dashboard telemetry stream failed',
+        error: error,
+        stackTrace: stackTrace,
+      ),
     );
     final profile = emit.onEach(
       _watchVehicleProfile(),
       onData: (value) => _smooth(emit, state.copyWith(profile: value)),
+      onError: (error, stackTrace) => AppLogger.warning(
+        'Dashboard profile stream failed',
+        error: error,
+        stackTrace: stackTrace,
+      ),
     );
     if (state.vehicle != null &&
         state.status == VehicleLinkStatus.disconnected) {

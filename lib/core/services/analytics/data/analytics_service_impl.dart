@@ -8,6 +8,7 @@ import '../domain/analytics_event.dart';
 import '../domain/analytics_identity.dart';
 import '../domain/analytics_identity_store.dart';
 import '../domain/analytics_queue_store.dart';
+import '../domain/analytics_rejected_exception.dart';
 import '../domain/analytics_service.dart';
 import '../domain/enums/analytics_event_type.dart';
 import '../domain/queued_analytics_event.dart';
@@ -34,6 +35,9 @@ class AnalyticsServiceImpl implements IAnalyticsService {
        _ids = idGenerator;
 
   static const String _name = 'Analytics';
+  static const Duration _identityFlushTimeout = Duration(seconds: 2);
+  static const Duration _announceTimeout = Duration(seconds: 3);
+  static const int _maxBackoffShift = 20;
 
   final AnalyticsConfig _config;
   final AnalyticsDestinationRegistry _registry;
@@ -53,6 +57,8 @@ class AnalyticsServiceImpl implements IAnalyticsService {
 
   Future<void>? _delivery;
   bool _deliverAgain = false;
+  final Map<String, int> _failures = {};
+  final Map<String, DateTime> _retryAt = {};
 
   bool get _active =>
       _config.enabled && !_disposed && _registry.destinations.isNotEmpty;
@@ -119,7 +125,7 @@ class AnalyticsServiceImpl implements IAnalyticsService {
   }
 
   @override
-  Future<void> identify({required String userId}) {
+  Future<void> identify({required String userId}) async {
     final id = _sanitizer.userId(raw: userId);
     if (id == null) {
       AppLogger.warning(
@@ -127,12 +133,13 @@ class AnalyticsServiceImpl implements IAnalyticsService {
         'e-mails or phone numbers',
         name: _name,
       );
-      return clearIdentity();
+      return;
     }
-    if (!_active) {
-      return Future<void>.value();
+    if (!_active || _identity?.userId == id) {
+      return;
     }
-    return _run(() async {
+    await _flushBeforeIdentityChange();
+    await _run(() async {
       await _ensureLoaded();
       final identity = _identity!;
       if (identity.userId == id) {
@@ -147,17 +154,26 @@ class AnalyticsServiceImpl implements IAnalyticsService {
   }
 
   @override
-  Future<void> clearIdentity() {
-    if (!_active) {
-      return Future<void>.value();
+  Future<void> clearIdentity() async {
+    if (!_active || (_identity?.isAnonymous ?? false)) {
+      return;
     }
-    return _run(() async {
+    await _flushBeforeIdentityChange();
+    await _run(() async {
       await _ensureLoaded();
       if (_identity!.isAnonymous) {
         return;
       }
       await _setIdentity(AnalyticsIdentity(anonymousId: _ids.next()));
     });
+  }
+
+  Future<void> _flushBeforeIdentityChange() async {
+    try {
+      await flush().timeout(_identityFlushTimeout);
+    } catch (e, s) {
+      _warn('Could not flush analytics before an identity change', e, s);
+    }
   }
 
   @override
@@ -195,31 +211,56 @@ class AnalyticsServiceImpl implements IAnalyticsService {
     }
     final occurredAt = DateTime.now().toUtc();
     unawaited(
-      _run(() async {
-        await _ensureLoaded();
-        final identity = _identity!;
-        final entry = QueuedAnalyticsEvent(
-          event: AnalyticsEvent(
-            id: id,
-            type: type,
-            name: name,
-            occurredAt: occurredAt,
-            anonymousId: identity.anonymousId,
-            userId: identity.userId,
-            sessionId: _sessionId,
-            correlationId: correlationId,
-            parameters: parameters,
-          ),
-          pendingDestinations: _registry.ids,
-        );
-        _queue.add(entry);
-        await _persist(entry);
-        await _trimQueue();
-        if (_queue.length >= _config.batchSize) {
-          unawaited(flush());
-        }
-      }),
+      _enqueueAndMaybeFlush(
+        id: id,
+        type: type,
+        name: name,
+        occurredAt: occurredAt,
+        parameters: parameters,
+        correlationId: correlationId,
+      ),
     );
+  }
+
+  Future<void> _enqueueAndMaybeFlush({
+    required String id,
+    required AnalyticsEventType type,
+    required String name,
+    required DateTime occurredAt,
+    required Map<String, Object> parameters,
+    String? correlationId,
+  }) async {
+    var shouldFlush = false;
+    await _run(() async {
+      await _ensureLoaded();
+      final identity = _identity!;
+      final entry = QueuedAnalyticsEvent(
+        event: AnalyticsEvent(
+          id: id,
+          type: type,
+          name: name,
+          occurredAt: occurredAt,
+          anonymousId: identity.anonymousId,
+          userId: identity.userId,
+          sessionId: _sessionId,
+          correlationId: correlationId,
+          parameters: parameters,
+        ),
+        pendingDestinations: _registry.ids,
+      );
+      _queue.add(entry);
+      await _persist(entry);
+      await _trimQueue();
+      shouldFlush = _queue.length >= _config.batchSize && !_isBackingOff;
+    });
+    if (shouldFlush && _active) {
+      unawaited(flush());
+    }
+  }
+
+  bool get _isBackingOff {
+    final now = DateTime.now();
+    return _retryAt.values.any(now.isBefore);
   }
 
   Future<void> _ensureLoaded() async {
@@ -227,15 +268,20 @@ class AnalyticsServiceImpl implements IAnalyticsService {
       return;
     }
     if (_identity == null) {
+      var readFailed = false;
       try {
         _identity = await _identityStore.read();
       } catch (e, s) {
+        readFailed = true;
         _warn('Could not read analytics identity', e, s);
       }
-      if (_identity == null) {
-        await _setIdentity(AnalyticsIdentity(anonymousId: _ids.next()));
-      } else {
+      if (_identity != null) {
         await _announceUser();
+      } else if (readFailed) {
+        _identity = AnalyticsIdentity(anonymousId: _ids.next());
+        await _announceUser();
+      } else {
+        await _setIdentity(AnalyticsIdentity(anonymousId: _ids.next()));
       }
     }
     try {
@@ -281,26 +327,56 @@ class AnalyticsServiceImpl implements IAnalyticsService {
     final failedIds = <String>{};
     final acknowledged = <String, Set<String>>{};
     for (final destination in _registry.destinations) {
+      final retryAt = _retryAt[destination.id];
+      if (retryAt != null && DateTime.now().isBefore(retryAt)) {
+        continue;
+      }
       final pending = snapshot
           .where((entry) => entry.pendingDestinations.contains(destination.id))
           .toList();
+      var failed = false;
       for (var start = 0; start < pending.length; start += _config.batchSize) {
         final batch = pending.skip(start).take(_config.batchSize).toList();
         try {
           await destination.send(events: [for (final e in batch) e.event]);
+        } on AnalyticsRejectedException catch (e) {
+          AppLogger.warning(
+            '"${destination.id}" rejected ${batch.length} analytics events '
+            '(HTTP ${e.statusCode}); dropping them',
+            name: _name,
+          );
         } catch (e, s) {
           _warn('Delivery to "${destination.id}" failed', e, s);
           failedIds.addAll(batch.map((entry) => entry.event.id));
+          failed = true;
           break;
         }
         for (final entry in batch) {
           (acknowledged[entry.event.id] ??= {}).add(destination.id);
         }
       }
+      if (failed) {
+        _recordFailure(destination.id);
+      } else if (pending.isNotEmpty) {
+        _failures.remove(destination.id);
+        _retryAt.remove(destination.id);
+      }
     }
 
     await _lock.synchronized(
       () => _applyDelivery(acknowledged: acknowledged, failedIds: failedIds),
+    );
+  }
+
+  void _recordFailure(String destinationId) {
+    final failures = (_failures[destinationId] ?? 0) + 1;
+    _failures[destinationId] = failures;
+    final shift = failures - 1 > _maxBackoffShift
+        ? _maxBackoffShift
+        : failures - 1;
+    final delay = _config.baseBackoff * (1 << shift);
+    _retryAt[destinationId] = DateTime.now().add(
+      delay > _config.maxBackoff ? _config.maxBackoff : delay,
     );
   }
 
@@ -361,7 +437,9 @@ class AnalyticsServiceImpl implements IAnalyticsService {
   Future<void> _announceUser() async {
     for (final destination in _registry.destinations) {
       try {
-        await destination.setUserId(userId: _identity?.userId);
+        await destination
+            .setUserId(userId: _identity?.userId)
+            .timeout(_announceTimeout);
       } catch (e, s) {
         _warn('Could not set the user on "${destination.id}"', e, s);
       }

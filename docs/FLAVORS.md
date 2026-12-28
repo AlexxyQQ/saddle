@@ -68,7 +68,7 @@ See [`SECURITY.md`](../SECURITY.md).
 | APK | `rps build apk <flavor>` | `flutter build apk --release --obfuscate --split-debug-info=build/symbols/<flavor> --dart-define-from-file=env/<flavor>.json` |
 | App bundle | `rps build appbundle staging\|prod` | `flutter build appbundle …` (same flags) |
 | IPA (signed) | `rps build ipa staging\|prod` | `flutter build ipa …` (same flags) |
-| IPA (unsigned, on a Mac) | `rps build ipa unsigned [flavor]` | `bash scripts/build_unsigned_ipa.sh [flavor]` (default `prod`) |
+| Release APK + unsigned IPA, published to GitHub | `rps build publish` | `bash scripts/build_and_publish.sh` (reads `env/prod.json`; `--skip-ios` / `--skip-android`) |
 
 ### On an iPhone
 
@@ -97,10 +97,10 @@ refuses to start (`AppEnv.validate()` throws a `StateError` naming the missing d
 ## CI and releases
 
 GitHub CI does not need env files to analyze or test. Release builds happen on the maintainer's
-machine, not in GitHub Actions (see `docs/CI_CD.md`):
+machine, not in GitHub Actions (workflows: `.github/workflows/ci.yml`, `.github/workflows/security.yml`):
 
-- Android: `bash scripts/release.sh` reads your local `env/prod.json`.
-- iOS: the same script sends `env/prod.json` to Codemagic with the API call that starts the build.
+- `bash scripts/build_and_publish.sh` reads your local `env/prod.json`, builds the signed Android APK and the
+  unsigned iOS IPA (macOS only), and publishes both to a GitHub release with `gh`.
 
 ## Adding a key
 

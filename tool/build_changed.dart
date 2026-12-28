@@ -8,6 +8,7 @@ Future<void> main(List<String> args) => ChangedBuild.run(args: args);
 abstract final class ChangedBuild {
   static const stampPath = '.dart_tool/template_build_inputs.json';
   static const graphPath = '.dart_tool/build/asset_graph.json';
+  static const localeKeysPath = 'lib/config/constants/gen/locale_keys.g.dart';
   static const configFiles = [
     '.fvmrc',
     'build.yaml',
@@ -66,7 +67,25 @@ abstract final class ChangedBuild {
           .where((path) => !File(path).existsSync())
           .toList();
       final cold = previous == null || !File(graphPath).existsSync();
-      if (!cold && changed.isEmpty && missing.isEmpty) {
+      final translationsExist = Directory('assets/translations').existsSync();
+      final localeKeysMissing =
+          translationsExist && !File(localeKeysPath).existsSync();
+      final translationChanged = changed.any(
+        (path) => path.startsWith('assets/translations/'),
+      );
+      final needsLocaleKeys =
+          translationsExist &&
+          (cold || translationChanged || localeKeysMissing);
+      final needsBuildRunner =
+          cold ||
+          changed.any(
+            (path) =>
+                !path.startsWith('assets/translations/') ||
+                !oldInputs.containsKey(path) ||
+                !current.inputs.containsKey(path),
+          ) ||
+          missing.any((path) => path != localeKeysPath);
+      if (!needsBuildRunner && !needsLocaleKeys) {
         stdout.writeln('No code generation inputs changed.');
         return;
       }
@@ -83,21 +102,68 @@ abstract final class ChangedBuild {
       for (final path in missing) {
         stdout.writeln('Missing generated output: $path');
       }
+      if (localeKeysMissing && !missing.contains(localeKeysPath)) {
+        stdout.writeln('Missing generated output: $localeKeysPath');
+      }
       if (dryRun) {
-        stdout.writeln(
-          'Would run the dependency-aware incremental Build Runner build.',
-        );
+        if (needsBuildRunner) {
+          stdout.writeln(
+            'Would run the dependency-aware incremental Build Runner build.',
+          );
+        }
+        if (needsLocaleKeys) {
+          stdout.writeln(
+            'Would run easy_localization:generate and format lib/config/constants/gen.',
+          );
+        }
         return;
       }
 
-      final process = await Process.start(Platform.resolvedExecutable, [
-        'run',
-        'build_runner',
-        'build',
-      ], mode: ProcessStartMode.inheritStdio);
-      exitCode = await process.exitCode;
-      if (exitCode != 0) {
-        return;
+      if (needsBuildRunner) {
+        final process = await Process.start(Platform.resolvedExecutable, [
+          'run',
+          'build_runner',
+          'build',
+        ], mode: ProcessStartMode.inheritStdio);
+        exitCode = await process.exitCode;
+        if (exitCode != 0) {
+          return;
+        }
+      }
+      if (needsLocaleKeys) {
+        final keysArgs = <String>[
+          'run',
+          'easy_localization:generate',
+          '-S',
+          'assets/translations',
+          if (File('assets/translations/en-GB.json').existsSync()) ...[
+            '-s',
+            'en-GB.json',
+          ],
+          '-f',
+          'keys',
+          '-O',
+          'lib/config/constants/gen',
+          '-o',
+          'locale_keys.g.dart',
+        ];
+        final keys = await Process.start(
+          Platform.resolvedExecutable,
+          keysArgs,
+          mode: ProcessStartMode.inheritStdio,
+        );
+        exitCode = await keys.exitCode;
+        if (exitCode != 0) {
+          return;
+        }
+        final format = await Process.start(Platform.resolvedExecutable, [
+          'format',
+          'lib/config/constants/gen',
+        ], mode: ProcessStartMode.inheritStdio);
+        exitCode = await format.exitCode;
+        if (exitCode != 0) {
+          return;
+        }
       }
 
       final finished = await snapshot();
@@ -150,8 +216,11 @@ abstract final class ChangedBuild {
     final inputs = <String, String>{};
     final outputs = <String>[];
     for (final path in files) {
+      if (_isIgnoredInput(path)) {
+        continue;
+      }
       if (path.startsWith('lib/config/constants/gen/')) {
-        if (path.endsWith('.gen.dart')) {
+        if (path.endsWith('.gen.dart') || path == localeKeysPath) {
           outputs.add(path);
         }
         continue;
@@ -168,5 +237,13 @@ abstract final class ChangedBuild {
       inputs[path] = base64.encode(hash.hashBytes);
     }
     return (inputs: inputs, outputs: outputs);
+  }
+
+  static bool _isIgnoredInput(String path) {
+    final name = path.split('/').last;
+    return path.endsWith('.md') ||
+        name.endsWith('baseline.json') ||
+        name == 'lint_rules.json' ||
+        name == '.DS_Store';
   }
 }

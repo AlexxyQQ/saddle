@@ -75,6 +75,8 @@ class ReactiveBleVehicleLink implements IVehicleLink, ITextHold {
     @ignoreParam Duration retry = defaultRetry,
     @ignoreParam Duration adapterTimeout = defaultAdapterTimeout,
     @ignoreParam Duration? writeTimeout,
+    @ignoreParam Duration readyTaskTimeout = defaultReadyTaskTimeout,
+    @ignoreParam Duration phoneStatusTimeout = defaultPhoneStatusTimeout,
     @ignoreParam DateTime Function() clock = DateTime.now,
   }) : _ble = ble,
        _phoneStatus = phoneStatus,
@@ -94,6 +96,8 @@ class ReactiveBleVehicleLink implements IVehicleLink, ITextHold {
        _retry = retry,
        _adapterTimeout = adapterTimeout,
        _writeTimeout = writeTimeout,
+       _readyTaskTimeout = readyTaskTimeout,
+       _phoneStatusTimeout = phoneStatusTimeout,
        _clock = clock;
 
   static const Duration defaultSetupTimeout = Duration(seconds: 15);
@@ -103,6 +107,8 @@ class ReactiveBleVehicleLink implements IVehicleLink, ITextHold {
   static const Duration defaultWriteTimeout = Duration(seconds: 2);
   static const Duration iosWriteTimeout = Duration(seconds: 5);
   static const Duration closeTimeout = Duration(seconds: 2);
+  static const Duration defaultReadyTaskTimeout = Duration(seconds: 30);
+  static const Duration defaultPhoneStatusTimeout = Duration(seconds: 2);
   static const int maxStatusFailures = 3;
   static const Duration goodbyeTimeout = Duration(milliseconds: 400);
   static const String logName = 'VehicleLink';
@@ -125,6 +131,8 @@ class ReactiveBleVehicleLink implements IVehicleLink, ITextHold {
   final Duration _retry;
   final Duration _adapterTimeout;
   final Duration? _writeTimeout;
+  final Duration _readyTaskTimeout;
+  final Duration _phoneStatusTimeout;
   final DateTime Function() _clock;
   final _statuses = StreamController<VehicleLinkStatus>.broadcast();
   final _updates = StreamController<VehicleTelemetry>.broadcast();
@@ -477,12 +485,24 @@ class ReactiveBleVehicleLink implements IVehicleLink, ITextHold {
   @override
   Future<void> reloadVehicle() async {
     final stored = _pairedStore.read();
+    final wanted = _wanted;
     if (stored == null) {
+      if (wanted == null) {
+        _vehicle = null;
+        _liveDetected = null;
+        _legacyFirmware = false;
+        _resolve();
+      }
       return;
     }
-    final wanted = _wanted;
-    if (wanted != null && wanted.address == stored.address) {
+    if (wanted != null && wanted.address != stored.address) {
+      return;
+    }
+    if (wanted != null) {
       _wanted = stored;
+    }
+    if (_vehicle?.address != stored.address) {
+      _liveDetected = null;
     }
     _useVehicle(vehicle: stored);
   }
@@ -808,7 +828,7 @@ class ReactiveBleVehicleLink implements IVehicleLink, ITextHold {
         return;
       }
       try {
-        await task.onReady(link: this, model: model);
+        await task.onReady(link: this, model: model).timeout(_readyTaskTimeout);
       } on Object catch (error, stack) {
         AppLogger.warning(
           'Vehicle ready task failed',
@@ -856,6 +876,19 @@ class ReactiveBleVehicleLink implements IVehicleLink, ITextHold {
   }
 
   void _onInbound({required List<int> raw}) {
+    try {
+      _processInbound(raw: raw);
+    } on Object catch (error, stack) {
+      AppLogger.warning(
+        'Inbound frame ignored',
+        error: error,
+        stackTrace: stack,
+        name: logName,
+      );
+    }
+  }
+
+  void _processInbound({required List<int> raw}) {
     final picked = _vehicle?.picked;
     final frame = picked == null
         ? raw
@@ -945,7 +978,16 @@ class ReactiveBleVehicleLink implements IVehicleLink, ITextHold {
         vehicle.model == found) {
       return;
     }
-    final saved = vehicle.copyWith(model: found, detected: true);
+    final latest =
+        _garage.current.bikes
+            .where((bike) => bike.address == vehicle.address)
+            .firstOrNull
+            ?.paired ??
+        vehicle;
+    if (latest.picked != null) {
+      return;
+    }
+    final saved = latest.copyWith(model: found, detected: true);
     _vehicle = saved;
     unawaited(_persist(vehicle: saved));
   }
@@ -986,7 +1028,13 @@ class ReactiveBleVehicleLink implements IVehicleLink, ITextHold {
 
   Future<List<int>> _statusFrame() async {
     final settings = _settings();
-    final read = await _phoneStatus.read();
+    final read = await _phoneStatus.read().timeout(
+      _phoneStatusTimeout,
+      onTimeout: () {
+        AppLogger.warning('Phone status read timed out', name: logName);
+        return _phone;
+      },
+    );
     _phone = settings.messageCounts ? read : read.copyWith(unreadMessages: 0);
     final findMe = _findMeLeft > 0;
     if (findMe) {
@@ -1270,7 +1318,10 @@ class ReactiveBleVehicleLink implements IVehicleLink, ITextHold {
     _writer = null;
     _rideRange.suspend();
     _fresh = const VehicleTelemetry();
-    _aggregate = _aggregate.copyWith(rangeEstimate: null);
+    if (_aggregate.rangeEstimate != null) {
+      _aggregate = _aggregate.copyWith(rangeEstimate: null);
+      _updates.add(_aggregate);
+    }
     _channel++;
     _watchdog?.cancel();
     _watchdog = null;

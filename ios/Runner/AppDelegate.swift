@@ -28,6 +28,8 @@ import UserNotifications
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
     engine.run()
+    // Must stay here: AwesomeNotifications observes didFinishLaunching to claim the
+    // UNUserNotificationCenter delegate, so registering later would break it.
     GeneratedPluginRegistrant.register(with: engine)
     if let registrar = engine.registrar(forPlugin: "LinkedVehicleDisplays") {
       linkedDisplays.register(with: registrar.messenger())
@@ -745,20 +747,28 @@ final class CrashAlertChannel: NSObject, FlutterStreamHandler, MFMessageComposeV
   }
 
   private func setSampling(_ on: Bool) -> Bool {
+    // Window state belongs to the serial sensor queue: resetting it there orders the
+    // reset after any queued sample() callbacks, so stop-then-start cannot race them.
     guard on else {
       motion.stopAccelerometerUpdates()
+      queue.addOperation { [weak self] in self?.resetState() }
       return false
     }
     guard motion.isAccelerometerAvailable else { return false }
     if motion.isAccelerometerActive { return true }
-    resetWindow(Date().timeIntervalSince1970)
-    burstStart = 0
+    queue.addOperation { [weak self] in self?.resetState() }
     motion.accelerometerUpdateInterval = 0.01
     motion.startAccelerometerUpdates(to: queue) { [weak self] data, _ in
       guard let self, let data else { return }
       self.sample(data.acceleration)
     }
     return true
+  }
+
+  private func resetState() {
+    resetWindow(Date().timeIntervalSince1970)
+    burstStart = 0
+    burstPeak = 0
   }
 
   private func sample(_ a: CMAcceleration) {
@@ -860,10 +870,14 @@ final class CrashAlertChannel: NSObject, FlutterStreamHandler, MFMessageComposeV
     components.scheme = "sms"
     if !numbers.isEmpty {
       components.path = "/open"
-      components.queryItems = [
-        URLQueryItem(name: "addresses", value: numbers.joined(separator: ",")),
-        URLQueryItem(name: "body", value: body),
-      ]
+      // URLQueryItem leaves "+" literal, which sms: handlers decode as a space.
+      var allowed = CharacterSet.urlQueryAllowed
+      allowed.remove(charactersIn: "+&=,#")
+      func encode(_ value: String) -> String {
+        value.addingPercentEncoding(withAllowedCharacters: allowed) ?? ""
+      }
+      components.percentEncodedQuery =
+        "addresses=\(numbers.map(encode).joined(separator: ","))&body=\(encode(body))"
     }
     guard let url = components.url, UIApplication.shared.canOpenURL(url) else {
       result(false)

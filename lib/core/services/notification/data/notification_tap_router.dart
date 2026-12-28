@@ -30,6 +30,7 @@ class NotificationTapRouter implements INotificationLaunch {
   final ILoggerService _logger;
 
   static const String _portName = 'saddle.notification_actions';
+  static const Duration _initialActionTimeout = Duration(seconds: 2);
 
   ReceivePort? _actions;
   String? _pendingLaunchPath;
@@ -38,27 +39,28 @@ class NotificationTapRouter implements INotificationLaunch {
     if (_actions != null) {
       return;
     }
-    final initial = await _awesome.getInitialNotificationAction(
-      removeFromActionEvents: true,
-    );
+    ReceivedAction? initial;
+    try {
+      initial = await _awesome
+          .getInitialNotificationAction(removeFromActionEvents: true)
+          .timeout(_initialActionTimeout);
+    } on TimeoutException {
+      _logger.warning(
+        'Timed out waiting for initial notification action; continuing startup',
+      );
+    }
     _pendingLaunchPath = initial == null
         ? null
         : _resolvePath(payload: parsePayload(initial.payload));
 
     final actions = ReceivePort();
+    IsolateNameServer.removePortNameMapping(_portName);
     if (!IsolateNameServer.registerPortWithName(actions.sendPort, _portName)) {
       actions.close();
       throw StateError('Notification listener already registered');
     }
     _actions = actions;
-    actions.listen((message) {
-      final (action, reply) = message as (ReceivedAction, SendPort);
-      try {
-        _onTap(action);
-      } finally {
-        reply.send(null);
-      }
-    });
+    actions.listen(_onActionMessage);
     try {
       final listening = await _awesome.setListeners(
         onActionReceivedMethod: _onActionReceived,
@@ -87,13 +89,18 @@ class NotificationTapRouter implements INotificationLaunch {
   @override
   Future<void> openPendingLaunchDestination() async {
     final path = _pendingLaunchPath;
-    _pendingLaunchPath = null;
-    if (path != null) {
-      await _open(path: path);
+    if (path == null) {
+      return;
+    }
+    if (await _open(path: path) && _pendingLaunchPath == path) {
+      _pendingLaunchPath = null;
     }
   }
 
-  @visibleForTesting
+  void rememberLaunchPayload({required Map<String, dynamic> payload}) {
+    _pendingLaunchPath ??= _resolvePath(payload: payload);
+  }
+
   Future<void> openFromPayload({required Map<String, dynamic> payload}) async {
     final path = _resolvePath(payload: payload);
     if (path != null) {
@@ -123,16 +130,38 @@ class NotificationTapRouter implements INotificationLaunch {
     }
     final reply = ReceivePort();
     try {
-      listener.send((action, reply.sendPort));
+      listener.send(<String, Object?>{
+        'payload': action.payload,
+        'id': action.id,
+        'buttonKey': action.buttonKeyPressed,
+        'reply': reply.sendPort,
+      });
       await reply.first.timeout(const Duration(seconds: 1), onTimeout: () {});
     } finally {
       reply.close();
     }
   }
 
-  void _onTap(ReceivedAction action) {
-    _pendingLaunchPath = null;
-    unawaited(openFromPayload(payload: parsePayload(action.payload)));
+  void _onActionMessage(Object? message) {
+    SendPort? reply;
+    try {
+      final data = message! as Map<Object?, Object?>;
+      reply = data['reply'] as SendPort?;
+      final raw = data['payload'] as Map<Object?, Object?>?;
+      final payload = raw?.map(
+        (key, value) => MapEntry(key.toString(), value?.toString()),
+      );
+      _pendingLaunchPath = null;
+      unawaited(openFromPayload(payload: parsePayload(payload)));
+    } catch (error, stackTrace) {
+      _logger.error(
+        'Notification action handling failed',
+        error: error,
+        stackTrace: stackTrace,
+      );
+    } finally {
+      reply?.send(null);
+    }
   }
 
   String? _resolvePath({required Map<String, dynamic> payload}) {
@@ -143,19 +172,22 @@ class NotificationTapRouter implements INotificationLaunch {
     return path;
   }
 
-  Future<void> _open({required String path}) async {
+  Future<bool> _open({required String path}) async {
     try {
       await _navigation.navigateToPath(
         path: path,
         onFailure: (_) =>
             _logger.info('Could not open an allowlisted notification route.'),
       );
+      return true;
     } catch (error, stackTrace) {
+      _pendingLaunchPath = path;
       _logger.error(
         'Notification navigation failed',
         error: error,
         stackTrace: stackTrace,
       );
+      return false;
     }
   }
 }

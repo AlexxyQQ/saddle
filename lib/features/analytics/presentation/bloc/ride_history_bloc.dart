@@ -5,6 +5,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:injectable/injectable.dart';
 
 import '../../../../core/generic/presentation/bloc/paged_list_bloc.dart';
+import '../../../../core/services/logger/data/app_logger.dart';
 import '../../domain/entities/ride_record.dart';
 import '../../domain/params/ride_filter.dart';
 import '../../domain/usecases/get_rides_page_use_case.dart';
@@ -34,20 +35,27 @@ class RideHistoryBloc extends PagedListBloc<RideRecord, RideFilter> {
   final GetRidesPageUseCase _getPage;
   final WatchRidesUseCase _watchRides;
 
+  @override
+  Object? itemId({required RideRecord item}) => item.id;
+
   Future<void> _watch(
     RideHistoryWatched event,
     Emitter<RideHistoryState> emit,
   ) => emit.onEach(
     _watchRides(),
     onData: (_) => add(const RideHistoryRidesChanged()),
-    onError: (_, _) => add(const RideHistoryRidesChanged()),
+    onError: (Object error, StackTrace stack) => AppLogger.warning(
+      'Ride history watch stream failed',
+      error: error,
+      stackTrace: stack,
+    ),
   );
 
   Future<void> _reload(
     RideHistoryRidesChanged event,
     Emitter<RideHistoryState> emit,
-  ) async {
-    if (!state.hasLoaded) {
+  ) => serialized(() async {
+    if (emit.isDone || !state.hasLoaded) {
       return;
     }
     final query = state.query;
@@ -72,5 +80,5 @@ class RideHistoryBloc extends PagedListBloc<RideRecord, RideFilter> {
         ),
       ),
     );
-  }
+  });
 }

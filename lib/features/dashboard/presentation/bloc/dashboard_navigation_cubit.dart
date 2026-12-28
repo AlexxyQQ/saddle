@@ -19,10 +19,14 @@ class DashboardNavigationCubit extends Cubit<DashboardNavigationState> {
 
   final WatchNavigationUseCase _watchNavigation;
   StreamSubscription<NavStep?>? _subscription;
+  int _generation = 0;
 
   Future<void> watch() async {
-    await _subscription?.cancel();
-    if (isClosed) {
+    final generation = ++_generation;
+    final previous = _subscription;
+    _subscription = null;
+    await previous?.cancel();
+    if (isClosed || generation != _generation) {
       return;
     }
     emit(
@@ -30,7 +34,7 @@ class DashboardNavigationCubit extends Cubit<DashboardNavigationState> {
     );
     _subscription = _watchNavigation().listen(
       (step) {
-        if (isClosed) {
+        if (isClosed || generation != _generation) {
           return;
         }
         emit(
@@ -43,7 +47,7 @@ class DashboardNavigationCubit extends Cubit<DashboardNavigationState> {
         );
       },
       onError: (Object error) {
-        if (isClosed) {
+        if (isClosed || generation != _generation) {
           return;
         }
         emit(
@@ -58,7 +62,9 @@ class DashboardNavigationCubit extends Cubit<DashboardNavigationState> {
 
   @override
   Future<void> close() async {
+    _generation++;
     await _subscription?.cancel();
+    _subscription = null;
     return super.close();
   }
 }

@@ -6,6 +6,7 @@ import 'package:saddle/app/router/app_router.dart';
 import 'package:saddle/config/constants/paths/app_path.dart';
 import 'package:saddle/core/generic/presentation/bloc/paged_list_bloc.dart';
 import 'package:saddle/core/services/navigation/presentation/navigation_service.dart';
+import 'package:saddle/core/services/notification/domain/notification_launch.dart';
 import 'package:saddle/features/analytics/domain/params/ride_filter.dart';
 import 'package:saddle/features/analytics/presentation/bloc/ride_actions_bloc.dart';
 import 'package:saddle/features/analytics/presentation/bloc/ride_history_bloc.dart';
@@ -26,6 +27,13 @@ import '../../helpers/test_app.dart';
 
 class MockGetAppPreferences extends Mock implements GetAppPreferencesUseCase {}
 
+class _FakeNotificationLaunch implements INotificationLaunch {
+  int opened = 0;
+
+  @override
+  Future<void> openPendingLaunchDestination() async => opened++;
+}
+
 class _MockRideHistoryBloc extends MockBloc<PagedListEvent, RideHistoryState>
     implements RideHistoryBloc {}
 
@@ -42,6 +50,7 @@ void main() {
     required WidgetTester tester,
     required bool hasOnboarded,
     String? coldPath,
+    INotificationLaunch? launcher,
   }) async {
     final preferences = MockGetAppPreferences();
     when(
@@ -49,6 +58,9 @@ void main() {
     ).thenReturn(AppPreferences(hasOnboarded: hasOnboarded));
     final locator = GetIt.asNewInstance()
       ..registerSingleton<GetAppPreferencesUseCase>(preferences);
+    if (launcher != null) {
+      locator.registerSingleton<INotificationLaunch>(launcher);
+    }
     final bloc = MockDashboardBloc();
     whenListen(
       bloc,
@@ -136,5 +148,26 @@ void main() {
     expect(find.byType(SplashScreen), findsNothing);
     expect(router.stack.map((page) => page.name), [DashboardRoute.name]);
     expect(router.canPop(), isFalse);
+  });
+
+  testWidgets('a pending launch destination is opened once onboarded', (
+    tester,
+  ) async {
+    final launcher = _FakeNotificationLaunch();
+    await launch(tester: tester, hasOnboarded: true, launcher: launcher);
+    expect(launcher.opened, 1);
+  });
+
+  testWidgets('a pending launch destination never bypasses onboarding', (
+    tester,
+  ) async {
+    final launcher = _FakeNotificationLaunch();
+    final router = await launch(
+      tester: tester,
+      hasOnboarded: false,
+      launcher: launcher,
+    );
+    expect(launcher.opened, 0);
+    expect(router.stack.map((page) => page.name), [OnboardingRoute.name]);
   });
 }

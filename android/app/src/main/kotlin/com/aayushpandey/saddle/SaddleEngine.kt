@@ -15,13 +15,14 @@ import io.flutter.embedding.engine.dart.DartExecutor
  */
 object SaddleEngine {
     private const val ID = "saddle"
+    private var channels: PlatformChannels? = null
 
     @Synchronized
     fun obtain(context: Context): FlutterEngine {
         FlutterEngineCache.getInstance().get(ID)?.let { return it }
         val app = context.applicationContext
         val engine = FlutterEngine(app)
-        PlatformChannels(app, engine.dartExecutor.binaryMessenger).register()
+        channels = PlatformChannels(app, engine.dartExecutor.binaryMessenger).also { it.register() }
         engine.dartExecutor.executeDartEntrypoint(DartExecutor.DartEntrypoint.createDefault())
         FlutterEngineCache.getInstance().put(ID, engine)
         return engine
@@ -37,5 +38,8 @@ object SaddleEngine {
         VehicleSearchChannel.detach()
         NowPlayingRelay.detach()
         CallStateWatcher.release(PlatformChannels.CALL_STATE_HOLDER)
+        CrashAlertChannel.stop()
+        channels?.shutdown()
+        channels = null
     }
 }

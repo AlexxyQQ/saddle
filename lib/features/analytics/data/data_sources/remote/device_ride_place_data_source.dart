@@ -12,6 +12,7 @@ import '../../../../../config/constants/gen/locale_keys.g.dart';
 import '../../../../../core/error/app_exception.dart';
 import '../../../../../core/services/lifecycle/domain/app_lifecycle.dart';
 import '../../../../../core/services/lifecycle/domain/enums/app_lifecycle_status.dart';
+import '../../../../../core/services/logger/data/app_logger.dart';
 import '../../../domain/entities/geo_fix.dart';
 import '../../enums/location_signal.dart';
 import 'ride_place_data_source.dart';
@@ -147,8 +148,17 @@ class DeviceRidePlaceDataSource implements IRidePlaceDataSource {
           .map((part) => part.trim())
           .where((part) => part.isNotEmpty)
           .firstOrNull;
-    } on Object catch (error) {
+    } on PermissionDeniedException catch (error) {
       throw PermissionException(cause: error);
+    } on LocationServiceDisabledException catch (error) {
+      throw PermissionException(cause: error);
+    } on Object catch (error, stackTrace) {
+      AppLogger.warning(
+        'Place lookup failed',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      return null;
     }
   }
 }

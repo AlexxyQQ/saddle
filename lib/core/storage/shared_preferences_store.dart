@@ -2,6 +2,7 @@ import 'package:injectable/injectable.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../error/app_exception.dart';
+import '../generic/data/async_lock.dart';
 import '../services/logger/data/app_logger.dart';
 import 'key_value_stores.dart';
 
@@ -13,6 +14,7 @@ class SharedPreferencesStore implements IPreferencesStore {
   static const String _name = 'PreferencesStore';
 
   final SharedPreferencesWithCache _prefs;
+  final AsyncLock _lock = AsyncLock();
 
   @override
   String? getString({required String key}) => _read<String>(key: key);
@@ -38,8 +40,18 @@ class SharedPreferencesStore implements IPreferencesStore {
     prefix,
     () async {
       final keys = _prefs.keys.where((key) => key.startsWith(prefix)).toList();
+      Object? firstError;
+      StackTrace? firstStack;
       for (final key in keys) {
-        await _prefs.remove(key);
+        try {
+          await _prefs.remove(key);
+        } catch (e, s) {
+          firstError ??= e;
+          firstStack ??= s;
+        }
+      }
+      if (firstError != null) {
+        Error.throwWithStackTrace(firstError, firstStack!);
       }
     },
   );
@@ -63,7 +75,7 @@ class SharedPreferencesStore implements IPreferencesStore {
     String operation,
     String? key,
     Future<void> Function() body,
-  ) async {
+  ) => _lock.synchronized(() async {
     try {
       await body();
     } catch (e, s) {
@@ -77,5 +89,5 @@ class SharedPreferencesStore implements IPreferencesStore {
         s,
       );
     }
-  }
+  });
 }

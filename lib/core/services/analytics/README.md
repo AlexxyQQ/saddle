@@ -26,9 +26,8 @@ AnalyticsSanitizer ──► AnalyticsServiceImpl ──► durable queue (encry
    ```
 
    Set `ANALYTICS_ENABLED: true` alone for local history. On native platforms,
-   `LocalAnalyticsDestination.readRecent(identity: ...)` returns that
-   identity's recent events for internal diagnostics. The local history keeps
-   the latest 500 events across all accounts on the device.
+   the local history keeps the latest 500 events and is cleared when the
+   signed-in user changes or signs out.
 2. **Custom API** (`ANALYTICS_API_URL`): the app `POST`s
 
    ```json
@@ -47,7 +46,9 @@ AnalyticsSanitizer ──► AnalyticsServiceImpl ──► durable queue (encry
    ```
 
    Answer any `2xx` to acknowledge the batch. Anything else, or no answer, is
-   retried later (up to 10 attempts per event). **De-duplicate on `id`**: a
+   retried later with exponential backoff per destination (5 s, doubling up
+   to 5 min; up to 10 attempts per event). Any `4xx` except `408`/`429` marks
+   the batch as rejected: it is dropped and later batches still go out. **De-duplicate on `id`**: a
    batch can arrive twice if the app is killed before it reads the response.
    The request goes through its own Dio with **no auth headers**; if your
    endpoint needs a public ingestion key, add it in `AnalyticsModule`
@@ -69,8 +70,9 @@ await sl<IAnalyticsService>().identify(userId: user.id); // opaque id only
 ```
 
 - `identify` never throws. An e-mail or phone number is rejected with a logged
-  warning and the identity is cleared instead (events must not stay attributed
-  to the previous user): pass a database id/UUID.
+  warning and the current identity is left unchanged: pass a database id/UUID.
+- `identify` and `clearIdentity` first flush the queue (2 s timeout) so the
+  previous user's session tail is delivered before the identity switches.
 - Sign-out is wired in `bootstrap.dart` as a `ISessionManager` logout hook:
   `clearIdentity()` drops the user id and rotates the app's anonymous id, so
   later events use a fresh identity on a shared device. It
@@ -115,6 +117,8 @@ failure to the action that caused it; without it the error stands alone.
 
 ## Privacy rules (enforced by `AnalyticsSanitizer`)
 
+- Integers with more than 9 digits are dropped (phone, card or SSN lookalikes);
+  bare numeric ids in strings are kept.
 - Names become `snake_case`, 40 characters at most; at most 25 parameters per
   event, values up to 100 characters (Firebase limits, applied everywhere).
 - Parameters whose key mentions personal or secret data (`email`, `phone`,
@@ -134,7 +138,7 @@ failure to the action that caused it; without it the error stands alone.
 
 `AnalyticsConfig` (built in `AnalyticsModule`): batch size 20, flush every 30
 seconds, at most 500 queued events (oldest dropped first), 10 attempts per
-event.
+event. Backoff is `AnalyticsConfig.baseBackoff` / `maxBackoff`.
 
 ## Adding a destination
 

@@ -42,8 +42,8 @@ object CrashAlertChannel : EventChannel.StreamHandler {
     private val VIBRATION = longArrayOf(0, 600, 300, 600, 300, 600)
 
     private val main = Handler(Looper.getMainLooper())
-    private var sink: EventChannel.EventSink? = null
-    private var sensor: CrashSensor? = null
+    @Volatile private var sink: EventChannel.EventSink? = null
+    @Volatile private var sensor: CrashSensor? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private var smsCounter = 0
 
@@ -84,6 +84,13 @@ object CrashAlertChannel : EventChannel.StreamHandler {
         sink = null
     }
 
+    /** Engine teardown: stops the 100 Hz sampler and drops the dead engine's sink. */
+    fun stop() {
+        sensor?.stop()
+        sensor = null
+        main.post { sink = null }
+    }
+
     fun okPressed(context: Context) {
         val app = context.applicationContext
         clear(app)
@@ -102,7 +109,9 @@ object CrashAlertChannel : EventChannel.StreamHandler {
             sensor?.stop()
             return false
         }
-        val active = sensor ?: CrashSensor(app) { event -> main.post { sink?.success(event) } }.also { sensor = it }
+        val active = sensor ?: CrashSensor(app) { event ->
+            main.post { runCatching { sink?.success(event) } }
+        }.also { sensor = it }
         return active.start()
     }
 
@@ -216,21 +225,29 @@ object CrashAlertChannel : EventChannel.StreamHandler {
             done("no_sim")
             return
         }
+        val sms = smsManager(app)
+        if (sms == null) {
+            done("failed")
+            return
+        }
+        // finish() is the only way to reply: it is idempotent, so a failure after the
+        // receiver is registered (or the timeout) cannot answer the channel twice.
+        var finished = false
+        var receiver: BroadcastReceiver? = null
+        var timeout: Runnable? = null
+        fun finish(result: String) {
+            if (finished) return
+            finished = true
+            timeout?.let { main.removeCallbacks(it) }
+            receiver?.let { runCatching { app.unregisterReceiver(it) } }
+            done(result)
+        }
         runCatching {
-            val sms = smsManager(app)
             val parts = sms.divideMessage(text)
             val action = "com.aayushpandey.saddle.CRASH_SMS_SENT.${smsCounter++}"
             var remaining = parts.size
             var code = "sent"
-            var finished = false
-            lateinit var receiver: BroadcastReceiver
-            fun finish(result: String) {
-                if (finished) return
-                finished = true
-                runCatching { app.unregisterReceiver(receiver) }
-                done(result)
-            }
-            receiver = object : BroadcastReceiver() {
+            val sentReceiver = object : BroadcastReceiver() {
                 override fun onReceive(context: Context, intent: Intent) {
                     val outcome = when (resultCode) {
                         Activity.RESULT_OK -> "sent"
@@ -243,11 +260,12 @@ object CrashAlertChannel : EventChannel.StreamHandler {
                     if (remaining <= 0) finish(code)
                 }
             }
+            receiver = sentReceiver
             val filter = IntentFilter(action)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                app.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
+                app.registerReceiver(sentReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
             } else {
-                app.registerReceiver(receiver, filter)
+                app.registerReceiver(sentReceiver, filter)
             }
             val sent = PendingIntent.getBroadcast(
                 app,
@@ -255,17 +273,19 @@ object CrashAlertChannel : EventChannel.StreamHandler {
                 Intent(action).setPackage(app.packageName),
                 PendingIntent.FLAG_IMMUTABLE,
             )
-            main.postDelayed({ finish("failed") }, SMS_TIMEOUT_MS)
+            val timer = Runnable { finish("failed") }
+            timeout = timer
+            main.postDelayed(timer, SMS_TIMEOUT_MS)
             if (parts.size > 1) {
                 sms.sendMultipartTextMessage(number, null, parts, ArrayList(parts.map { sent }), null)
             } else {
                 sms.sendTextMessage(number, null, text, sent, null)
             }
-        }.onFailure { done("failed") }
+        }.onFailure { finish("failed") }
     }
 
     @Suppress("DEPRECATION")
-    private fun smsManager(app: Context): SmsManager =
+    private fun smsManager(app: Context): SmsManager? =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             app.getSystemService(SmsManager::class.java)
         } else {

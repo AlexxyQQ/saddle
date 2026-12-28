@@ -5,6 +5,7 @@ import 'package:injectable/injectable.dart';
 import '../../../../core/error/app_exception.dart';
 import '../../../../core/error/guard.dart';
 import '../../../../core/error/typedef.dart';
+import '../../../../core/generic/data/async_lock.dart';
 import '../../domain/entities/crash_alert_settings.dart';
 import '../../domain/helpers/contact_number.dart';
 import '../../domain/params/add_contact_params.dart';
@@ -22,6 +23,7 @@ class CrashAlertRepositoryImpl implements ICrashAlertRepository {
 
   final ICrashAlertLocalDataSource _local;
   final int Function() _idSeed;
+  final AsyncLock _lock = AsyncLock();
   final _changes = StreamController<CrashAlertSettings>.broadcast();
 
   @override
@@ -41,7 +43,7 @@ class CrashAlertRepositoryImpl implements ICrashAlertRepository {
 
   @override
   ResultFuture<void> addContact({required AddContactParams params}) => guard(
-    () async {
+    () => _lock.synchronized(() async {
       final name = params.name.trim();
       final number = ContactNumber.normalise(raw: params.number);
       final contacts = await _local.readContacts();
@@ -57,20 +59,22 @@ class CrashAlertRepositoryImpl implements ICrashAlertRepository {
         ],
       );
       _changes.add(await _read());
-    },
+    }),
   );
 
   @override
-  ResultFuture<void> removeContact({required String id}) => guard(() async {
-    final contacts = await _local.readContacts();
-    await _local.writeContacts(
-      contacts: [
-        for (final contact in contacts)
-          if (contact.id != id) contact,
-      ],
-    );
-    _changes.add(await _read());
-  });
+  ResultFuture<void> removeContact({required String id}) => guard(
+    () => _lock.synchronized(() async {
+      final contacts = await _local.readContacts();
+      await _local.writeContacts(
+        contacts: [
+          for (final contact in contacts)
+            if (contact.id != id) contact,
+        ],
+      );
+      _changes.add(await _read());
+    }),
+  );
 
   @override
   @disposeMethod

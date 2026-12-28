@@ -52,9 +52,9 @@ class ChannelVehicleSearchDataSource
   }
 
   @override
-  @override
   @disposeMethod
   Future<void> dispose() async {
+    _channel.setMethodCallHandler(null);
     await _signals.close();
   }
 

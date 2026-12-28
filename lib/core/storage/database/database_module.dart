@@ -5,7 +5,9 @@ import 'app_database.dart';
 
 @module
 abstract class DatabaseModule {
-  @lazySingleton
+  @LazySingleton(dispose: closeAppDatabase)
   AppDatabase get database =>
       AppDatabase(executor: driftDatabase(name: AppDatabase.fileName));
 }
+
+Future<void> closeAppDatabase(AppDatabase db) => db.close();

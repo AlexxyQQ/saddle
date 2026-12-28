@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:injectable/injectable.dart';
 
+import '../../../generic/data/async_lock.dart';
 import '../../../session/session.dart';
 import '../../logger/domain/logger_service.dart';
 import '../domain/push_token_repository.dart';
@@ -29,40 +30,78 @@ class PushTokenSync {
   final ILoggerService _logger;
 
   final List<StreamSubscription<Object?>> _subscriptions = [];
+  final AsyncLock _lock = AsyncLock();
 
   Future<void>? _inFlight;
+  int _inFlightGeneration = -1;
 
   String? _registeredToken;
+  int _generation = 0;
+  bool _started = false;
+  bool _hookRegistered = false;
 
   void start() {
+    if (_started) {
+      return;
+    }
+    _started = true;
     _subscriptions
       ..add(_session.statusStream.listen(_onSessionStatus))
       ..add(_push.onTokenRefresh.listen(_onTokenRefresh));
-    _session.registerLogoutHook(hook: unregisterAndDelete);
+    if (!_hookRegistered) {
+      _hookRegistered = true;
+      _session.registerLogoutHook(hook: unregisterAndDelete);
+    }
   }
 
   Future<void> dispose() async {
-    for (final subscription in _subscriptions) {
+    _started = false;
+    final subscriptions = List.of(_subscriptions);
+    _subscriptions.clear();
+    for (final subscription in subscriptions) {
       await subscription.cancel();
     }
-    _subscriptions.clear();
   }
 
-  Future<void> sync() => _inFlight ??= _sync().whenComplete(() {
-    _inFlight = null;
-  });
+  Future<void> sync() {
+    final generation = _generation;
+    final running = _inFlight;
+    if (running != null && _inFlightGeneration == generation) {
+      return running;
+    }
+    _inFlightGeneration = generation;
+    late final Future<void> run;
+    run = _lock.synchronized(() => _sync(generation: generation)).whenComplete(
+      () {
+        if (identical(_inFlight, run)) {
+          _inFlight = null;
+        }
+      },
+    );
+    return _inFlight = run;
+  }
 
-  Future<void> unregisterAndDelete() async {
+  Future<void> unregisterAndDelete() {
+    _generation++;
+    return _lock.synchronized(_unregisterAndDelete);
+  }
+
+  bool get _shouldRegister =>
+      _session.status == SessionStatus.authenticated && _settings.areEnabled;
+
+  Future<void> _unregisterAndDelete() async {
     try {
       final token = _registeredToken ?? await _push.getToken();
       if (token != null) {
-        final result = await _tokens.unregister(token: token);
-        result.fold(
-          (failure) => _logger.error(
-            'Push token unregistration failed: ${failure.type}',
-          ),
-          (_) {},
-        );
+        try {
+          await _unregister(token: token);
+        } catch (e, s) {
+          _logger.error(
+            'Failed to unregister push token',
+            error: e,
+            stackTrace: s,
+          );
+        }
       }
       await _push.deleteToken();
     } catch (e, s) {
@@ -72,11 +111,51 @@ class PushTokenSync {
     }
   }
 
-  bool get _shouldRegister =>
-      _session.status == SessionStatus.authenticated && _settings.areEnabled;
+  Future<void> _unregister({required String token}) async {
+    var succeeded = false;
+    try {
+      final result = await _tokens.unregister(token: token);
+      result.fold(
+        (failure) =>
+            _logger.error('Push token unregistration failed: ${failure.type}'),
+        (_) => succeeded = true,
+      );
+    } catch (e, s) {
+      _logger.error(
+        'Push token unregistration failed',
+        error: e,
+        stackTrace: s,
+      );
+    }
+    if (!succeeded) {
+      await _settings.setPendingUnregisterToken(value: token);
+    } else if (_settings.pendingUnregisterToken == token) {
+      await _settings.setPendingUnregisterToken(value: null);
+    }
+  }
 
-  Future<void> _sync() async {
-    if (!_shouldRegister) {
+  Future<void> _replayPendingUnregister() async {
+    final pending = _settings.pendingUnregisterToken;
+    if (pending == null || _session.status != SessionStatus.authenticated) {
+      return;
+    }
+    try {
+      final result = await _tokens.unregister(token: pending);
+      if (result.isRight()) {
+        await _settings.setPendingUnregisterToken(value: null);
+      }
+    } catch (e, s) {
+      _logger.error(
+        'Pending push token unregistration failed',
+        error: e,
+        stackTrace: s,
+      );
+    }
+  }
+
+  Future<void> _sync({required int generation}) async {
+    await _replayPendingUnregister();
+    if (generation != _generation || !_shouldRegister) {
       return;
     }
     try {
@@ -95,10 +174,13 @@ class PushTokenSync {
     }
   }
 
-  Future<void> _onTokenRefresh(String token) async {
-    if (_shouldRegister) {
-      await _register(token: token);
-    }
+  Future<void> _onTokenRefresh(String token) {
+    final generation = _generation;
+    return _lock.synchronized(() async {
+      if (generation == _generation && _shouldRegister) {
+        await _register(token: token);
+      }
+    });
   }
 
   Future<void> _register({required String token}) async {

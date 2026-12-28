@@ -28,10 +28,10 @@ class _SplashScreenState extends State<SplashScreen> {
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _navigate());
+    WidgetsBinding.instance.addPostFrameCallback((_) => unawaited(_navigate()));
   }
 
-  void _navigate() {
+  Future<void> _navigate() async {
     if (!mounted) {
       return;
     }
@@ -46,13 +46,13 @@ class _SplashScreenState extends State<SplashScreen> {
         locator != null && locator.isRegistered<GetAppPreferencesUseCase>()
         ? locator<GetAppPreferencesUseCase>()().hasOnboarded
         : null;
-    unawaited(
-      router.replace(
-        onboarded == true ? const DashboardRoute() : const OnboardingRoute(),
-      ),
-    );
+    await router.replaceAll([
+      onboarded == true ? const DashboardRoute() : const OnboardingRoute(),
+    ]);
 
-    if (locator != null && locator.isRegistered<INotificationLaunch>()) {
+    if (onboarded == true &&
+        locator != null &&
+        locator.isRegistered<INotificationLaunch>()) {
       unawaited(locator<INotificationLaunch>().openPendingLaunchDestination());
     }
   }

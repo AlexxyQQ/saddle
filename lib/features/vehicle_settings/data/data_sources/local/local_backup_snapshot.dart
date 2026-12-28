@@ -4,6 +4,7 @@ import 'package:drift/drift.dart';
 import 'package:injectable/injectable.dart';
 
 import '../../../../../core/error/app_exception.dart';
+import '../../../../../core/services/logger/data/app_logger.dart';
 import '../../../../../core/storage/database/app_database.dart';
 import '../../../../../core/storage/key_value_stores.dart';
 import '../../helpers/drive_failure_mapper.dart';
@@ -83,6 +84,18 @@ class LocalBackupSnapshot {
 
   Future<void> replace({required String contents}) async {
     final decoded = _decode(contents: contents);
+    final existingBikes = await _database
+        .customSelect(
+          'SELECT address FROM "${_database.bikesTable.actualTableName}"',
+        )
+        .get();
+    final previousPreferences = _readPreferences(
+      bikeRows: [
+        for (final row in existingBikes) row.data,
+        ...?decoded.tables[_database.bikesTable.actualTableName],
+      ],
+      extraKeys: decoded.preferences?.keys ?? const [],
+    );
     await _database.transaction(() async {
       for (final table in _tables.reversed) {
         await _database.customStatement(
@@ -108,12 +121,26 @@ class LocalBackupSnapshot {
         TableUpdate.onTable(table, kind: UpdateKind.update),
     });
     if (decoded.preferences case final prefs?) {
-      await _replacePreferences(preferences: prefs);
+      try {
+        await _replacePreferences(preferences: prefs);
+      } on Object {
+        try {
+          await _replacePreferences(preferences: previousPreferences);
+        } on Object catch (restoreError, stackTrace) {
+          AppLogger.warning(
+            'Failed to restore previous backup preferences',
+            error: restoreError,
+            stackTrace: stackTrace,
+          );
+        }
+        rethrow;
+      }
     }
   }
 
   Map<String, Object> _readPreferences({
     required List<Map<String, Object?>> bikeRows,
+    Iterable<String> extraKeys = const [],
   }) {
     final result = <String, Object>{};
     for (final key in stringPreferenceKeys) {
@@ -128,16 +155,17 @@ class LocalBackupSnapshot {
         result[key] = value;
       }
     }
-    final addresses = <String>{
+    final telemetryKeys = <String>{
       for (final row in bikeRows)
         if (row['address'] case final String address when address.isNotEmpty)
-          address,
+          '$telemetryPrefix$address',
       if (_preferences.getString(key: 'garage.selected') case final String s
           when s.isNotEmpty)
-        s,
+        '$telemetryPrefix$s',
+      for (final key in extraKeys)
+        if (key.startsWith(telemetryPrefix)) key,
     }.toList()..sort();
-    for (final address in addresses) {
-      final key = '$telemetryPrefix$address';
+    for (final key in telemetryKeys) {
       final value = _preferences.getString(key: key);
       if (value != null) {
         result[key] = value;

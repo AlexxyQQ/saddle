@@ -33,4 +33,27 @@ void main() {
       }
     });
   });
+
+  group('AppEnv.normalizeBaseUrl', () {
+    test('ensures a trailing slash so relative paths preserve segments', () {
+      expect(
+        AppEnv.normalizeBaseUrl(url: 'https://api.example.com/v1'),
+        'https://api.example.com/v1/',
+      );
+      expect(
+        AppEnv.normalizeBaseUrl(url: 'https://api.example.com/v1/'),
+        'https://api.example.com/v1/',
+      );
+      expect(
+        AppEnv.normalizeBaseUrl(url: 'https://api.example.com'),
+        'https://api.example.com/',
+      );
+    });
+
+    test('leaves empty or invalid strings unchanged', () {
+      expect(AppEnv.normalizeBaseUrl(url: ''), '');
+      expect(AppEnv.normalizeBaseUrl(url: '   '), '');
+      expect(AppEnv.normalizeBaseUrl(url: 'not-a-url'), 'not-a-url');
+    });
+  });
 }

@@ -4,7 +4,7 @@
 # Pairing scans for a real SmartXonnect cluster over Bluetooth. CI devices have
 # none, so the flow taps "Pair later" once the scan settles; a device that does
 # find a cluster can still pair later from the app.
-appId: com.aayushpandey.saddle
+appId: ${APP_ID}
 ---
 - extendedWaitUntil:
     visible:

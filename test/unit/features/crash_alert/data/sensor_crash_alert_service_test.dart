@@ -324,4 +324,118 @@ void main() {
       });
     });
   });
+
+  test('confirmOk during expire stops SMS from being sent', () {
+    run(() async {
+      final clearGate = Completer<void>();
+      final racingLocal = _GatedCrashLocal(local, clearGate: clearGate);
+      final racing = SensorCrashAlertService(
+        link: link,
+        repository: CrashAlertRepositoryImpl(local: racingLocal),
+        platform: platform,
+        positions: positions,
+        local: racingLocal,
+        clock: now,
+      )..publishTexts(texts: _texts);
+      await racing.start();
+      async.flushMicrotasks();
+      crash();
+      async
+        ..elapse(const Duration(seconds: 60))
+        ..flushMicrotasks();
+      await racing.confirmOk();
+      clearGate.complete();
+      async.flushMicrotasks();
+
+      expect(racing.current.phase, CrashPhase.idle);
+      expect(platform.sent, isEmpty);
+      await racing.dispose();
+    });
+  });
+
+  test('concurrent startTest calls enter counting once', () {
+    run(() async {
+      final posGate = Completer<CrashPosition?>();
+      positions.lastGate = posGate;
+      await started();
+      final first = service.startTest();
+      final second = service.startTest();
+      async.flushMicrotasks();
+      posGate.complete(
+        const CrashPosition(latitude: 27.7, longitude: 85.3, atMs: origin),
+      );
+      await Future.wait([first, second]);
+
+      expect(service.current.phase, CrashPhase.counting);
+      expect(platform.shown, hasLength(1));
+    });
+  });
+
+  test('expired real crash stays persisted when texts are not ready', () {
+    run(() async {
+      final noTextService = SensorCrashAlertService(
+        link: link,
+        repository: CrashAlertRepositoryImpl(local: local),
+        platform: platform,
+        positions: positions,
+        local: local,
+        clock: now,
+      );
+      local.countdown = CrashCountdownModel(
+        startedAtMs: now() - 90000,
+        deadlineMs: now() - 30000,
+      );
+      await noTextService.start();
+      async.flushMicrotasks();
+
+      expect(local.countdown, isNotNull);
+      expect(platform.sent, isEmpty);
+      await noTextService.dispose();
+    });
+  });
+
+  test('disarming clears last fix before the next alert', () {
+    run(() async {
+      await started();
+      ride(kmh: 40, seconds: 10);
+      positions.controller.add(
+        CrashPosition(
+          latitude: 27.1,
+          longitude: 85.1,
+          atMs: now(),
+          speedKmh: 0,
+        ),
+      );
+      async.flushMicrotasks();
+      ride(kmh: 0, seconds: 40);
+      positions.last = const CrashPosition(
+        latitude: 27.9,
+        longitude: 85.9,
+        atMs: origin,
+      );
+      await service.startTest();
+
+      expect(service.current.countdown?.position?.latitude, 27.9);
+    });
+  });
+}
+
+class _GatedCrashLocal extends FakeCrashLocal {
+  _GatedCrashLocal(FakeCrashLocal source, {required this.clearGate}) {
+    enabled = source.enabled;
+    contacts = List.of(source.contacts);
+    countdown = source.countdown;
+  }
+
+  final Completer<void> clearGate;
+  bool _gatedOnce = false;
+
+  @override
+  Future<void> clearCountdown() async {
+    if (!_gatedOnce) {
+      _gatedOnce = true;
+      await clearGate.future;
+    }
+    await super.clearCountdown();
+  }
 }

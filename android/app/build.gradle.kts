@@ -14,33 +14,18 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
-// Optional local release signing via git-ignored android/key.properties.
-// Falls back to the debug key when android/key.properties is absent.
+// ---------------------------------------------------------------------------
+// Release signing — reads android/key.properties (git-ignored). If the file is
+// missing, release builds FAIL (see the taskGraph check below) so a debug-signed
+// APK/AAB is never produced by accident. Debug builds and tests are unaffected.
+// To test a release build locally with the debug key, pass
+// -Pallow-debug-signing=true (such builds can NOT be published).
+// ---------------------------------------------------------------------------
 val keystorePropertiesFile = rootProject.file("key.properties")
 val keystoreProperties = Properties()
 val hasReleaseKeystore = keystorePropertiesFile.exists()
 if (hasReleaseKeystore) {
     FileInputStream(keystorePropertiesFile).use { keystoreProperties.load(it) }
-}
-
-gradle.taskGraph.whenReady {
-    val releaseRequested = allTasks.any { it.project == project && it.name.contains("Release") }
-    if (!releaseRequested || !hasReleaseKeystore) return@whenReady
-    val missing =
-        listOf("storePassword", "keyPassword", "keyAlias", "storeFile")
-            .filter { keystoreProperties.getProperty(it).isNullOrBlank() }
-    if (missing.isNotEmpty()) {
-        throw GradleException(
-            "android/key.properties is missing: ${missing.joinToString()}.",
-        )
-    }
-    val storePath = keystoreProperties.getProperty("storeFile")
-    if (!file(storePath).exists()) {
-        throw GradleException(
-            "android/key.properties: storeFile '$storePath' does not exist " +
-                "(relative paths resolve against android/app/).",
-        )
-    }
 }
 
 android {
@@ -79,17 +64,10 @@ android {
 
     buildTypes {
         release {
+            // The debug fallback only keeps configuration valid; the taskGraph
+            // check below refuses to actually run a release task with it.
             signingConfig =
-                if (hasReleaseKeystore) {
-                    signingConfigs.getByName("release")
-                } else {
-                    logger.warn(
-                        "WARNING: android/key.properties not found — the release build is " +
-                            "signed with the DEBUG key and cannot be published. " +
-                            "See docs/CODE_SIGNING.md.",
-                    )
-                    signingConfigs.getByName("debug")
-                }
+                signingConfigs.getByName(if (hasReleaseKeystore) "release" else "debug")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
@@ -97,6 +75,42 @@ android {
                 "proguard-rules.pro",
             )
         }
+    }
+}
+
+// Fail closed: a release build without android/key.properties must not silently
+// fall back to the debug key. Checked on the task graph (not at configuration
+// time) so `assembleDebug`, tests and IDE sync still work without the file.
+gradle.taskGraph.whenReady {
+    val releaseTaskName = Regex("^(assemble|bundle|package|sign|validateSigning).*Release.*$")
+    val buildsRelease = allTasks.any { it.project == project && releaseTaskName.matches(it.name) }
+    if (!buildsRelease) return@whenReady
+    if (hasReleaseKeystore) {
+        val missing =
+            listOf("storePassword", "keyPassword", "keyAlias", "storeFile")
+                .filter { keystoreProperties.getProperty(it).isNullOrBlank() }
+        if (missing.isNotEmpty()) {
+            throw GradleException("android/key.properties is missing: ${missing.joinToString()}.")
+        }
+        val storePath = keystoreProperties.getProperty("storeFile")
+        if (!file(storePath).exists()) {
+            throw GradleException(
+                "android/key.properties: storeFile '$storePath' does not exist " +
+                    "(relative paths resolve against android/app/).",
+            )
+        }
+    } else if (project.findProperty("allow-debug-signing") == "true") {
+        logger.warn(
+            "WARNING: android/key.properties not found — release signed with the " +
+                "DEBUG key (-Pallow-debug-signing=true). Not publishable.",
+        )
+    } else {
+        throw GradleException(
+            "android/key.properties not found: refusing to sign a release build with " +
+                "the debug key. Create a keystore and android/key.properties " +
+                "(storePassword, keyPassword, keyAlias, storeFile), or pass " +
+                "-Pallow-debug-signing=true for a local, non-publishable release build.",
+        )
     }
 }
 

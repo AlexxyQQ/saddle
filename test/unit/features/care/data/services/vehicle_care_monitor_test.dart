@@ -489,6 +489,29 @@ void main() {
     });
   });
 
+  test('a storage failure recovers on the next frame without reconnecting', () {
+    run((h) {
+      var calls = 0;
+      when(() => h.local.reading(bike: any(named: 'bike'))).thenAnswer((
+        _,
+      ) async {
+        if (calls++ == 0) {
+          throw StateError('db');
+        }
+        return null;
+      });
+      h
+        ..emit(step: 1, odo: 1000)
+        ..emit(step: 1, odo: 1000);
+      verify(
+        () => h.local.saveReading(
+          bike: 'A',
+          reading: any(named: 'reading'),
+        ),
+      ).called(1);
+    });
+  });
+
   test('the low fuel limit uses the saved setting', () {
     run((h) {
       h.prefs.values[PreferencesCareSettingsDataSource.lowFuelKmKey] = '40';

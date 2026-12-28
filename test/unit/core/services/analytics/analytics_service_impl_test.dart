@@ -11,6 +11,8 @@ import 'package:saddle/core/services/analytics/data/analytics_service_impl.dart'
 import 'package:saddle/core/services/analytics/data/helpers/analytics_config.dart';
 import 'package:saddle/core/services/analytics/data/helpers/analytics_sanitizer.dart';
 import 'package:saddle/core/services/analytics/domain/analytics_identity.dart';
+import 'package:saddle/core/services/analytics/domain/analytics_identity_store.dart';
+import 'package:saddle/core/services/analytics/domain/analytics_rejected_exception.dart';
 import 'package:saddle/core/services/analytics/domain/enums/analytics_event_type.dart';
 
 import 'helpers/in_memory_analytics_storage.dart';
@@ -24,8 +26,12 @@ void main() {
   final services = <AnalyticsServiceImpl>[];
 
   AnalyticsServiceImpl build({
-    AnalyticsConfig config = const AnalyticsConfig(enabled: true),
+    AnalyticsConfig config = const AnalyticsConfig(
+      enabled: true,
+      baseBackoff: Duration.zero,
+    ),
     List<RecordingAnalyticsDestination>? destinations,
+    IAnalyticsIdentityStore? identityStore,
   }) {
     final service = AnalyticsServiceImpl(
       config: config,
@@ -33,7 +39,8 @@ void main() {
         destinations: destinations ?? [destination],
       ),
       queueStore: AnalyticsQueueStoreImpl(storage: storage),
-      identityStore: AnalyticsIdentityStoreImpl(storage: storage),
+      identityStore:
+          identityStore ?? AnalyticsIdentityStoreImpl(storage: storage),
       sanitizer: const AnalyticsSanitizer(),
       idGenerator: ids,
     );
@@ -125,7 +132,7 @@ void main() {
   );
 
   test(
-    'identify never throws: an e-mail or phone number clears the identity',
+    'identify never throws: an e-mail or phone number keeps the identity',
     () async {
       final service = build();
       await service.identify(userId: 'user-1');
@@ -135,7 +142,7 @@ void main() {
       await service.identify(userId: '+9779812345678');
       await service.flush();
 
-      expect(destination.events.single.userId, isNull);
+      expect(destination.events.single.userId, 'user-1');
       expect(
         storage.values.values.join(),
         isNot(contains('jane')),
@@ -233,7 +240,11 @@ void main() {
   test('events are dropped after the maximum number of attempts', () async {
     destination.failing = true;
     final service = build(
-      config: const AnalyticsConfig(enabled: true, maxAttempts: 2),
+      config: const AnalyticsConfig(
+        enabled: true,
+        baseBackoff: Duration.zero,
+        maxAttempts: 2,
+      ),
     )..trackAction(name: 'doomed');
     await service.flush();
     expect(queuedKeys(), hasLength(1));
@@ -248,7 +259,13 @@ void main() {
   test('the queue keeps only the newest events beyond its bound', () async {
     destination.failing = true;
     final service =
-        build(config: const AnalyticsConfig(enabled: true, maxQueueSize: 2))
+        build(
+            config: const AnalyticsConfig(
+              enabled: true,
+              baseBackoff: Duration.zero,
+              maxQueueSize: 2,
+            ),
+          )
           ..trackAction(name: 'first')
           ..trackAction(name: 'second')
           ..trackAction(name: 'third');
@@ -261,7 +278,13 @@ void main() {
 
   test('events are sent in batches of the configured size', () async {
     final service =
-        build(config: const AnalyticsConfig(enabled: true, batchSize: 2))
+        build(
+            config: const AnalyticsConfig(
+              enabled: true,
+              baseBackoff: Duration.zero,
+              batchSize: 2,
+            ),
+          )
           ..trackAction(name: 'a')
           ..trackAction(name: 'b')
           ..trackAction(name: 'c');
@@ -284,7 +307,7 @@ void main() {
     try {
       await sending.future;
       service.trackAction(name: 'second');
-      await service.identify(userId: 'user-42');
+      await pumpEventQueue();
       expect(queuedKeys(), hasLength(2));
     } finally {
       release.complete();
@@ -313,6 +336,148 @@ void main() {
         services.remove(service);
       }
     });
+  });
+
+  group('delivery backoff', () {
+    test('an outage does not burn attempts on back-to-back flushes', () async {
+      destination.failing = true;
+      final service = build(
+        config: const AnalyticsConfig(
+          enabled: true,
+          maxAttempts: 2,
+          baseBackoff: Duration(hours: 1),
+        ),
+      )..trackAction(name: 'offline');
+      await service.flush();
+      await service.flush();
+      await service.flush();
+
+      expect(destination.attempts, 1);
+      expect(queuedKeys(), hasLength(1));
+    });
+
+    test('delivery is retried once the cooldown has passed', () async {
+      destination.failing = true;
+      final service = build(
+        config: const AnalyticsConfig(
+          enabled: true,
+          baseBackoff: Duration(milliseconds: 40),
+        ),
+      )..trackAction(name: 'offline');
+      await service.flush();
+      expect(destination.attempts, 1);
+
+      destination.failing = false;
+      await service.flush();
+      expect(destination.attempts, 1);
+
+      await Future<void>.delayed(const Duration(milliseconds: 80));
+      await service.flush();
+      expect(destination.events.map((e) => e.name), ['offline']);
+    });
+
+    test('a full batch does not flush while a destination backs off', () async {
+      destination.failing = true;
+      final service = build(
+        config: const AnalyticsConfig(
+          enabled: true,
+          batchSize: 2,
+          baseBackoff: Duration(hours: 1),
+        ),
+      )..trackAction(name: 'a');
+      await service.flush();
+      expect(destination.attempts, 1);
+
+      service
+        ..trackAction(name: 'b')
+        ..trackAction(name: 'c');
+      await pumpEventQueue();
+
+      expect(destination.attempts, 1);
+    });
+
+    test('a rejected (4xx) batch is dropped and later batches flow', () async {
+      destination.failWith = (batch) => batch.any((e) => e.name == 'poison')
+          ? const AnalyticsRejectedException(statusCode: 400)
+          : null;
+      final service =
+          build(
+              config: const AnalyticsConfig(
+                enabled: true,
+                batchSize: 1,
+                baseBackoff: Duration(hours: 1),
+              ),
+            )
+            ..trackAction(name: 'poison')
+            ..trackAction(name: 'good_one')
+            ..trackAction(name: 'good_two');
+      await service.flush();
+      await service.flush();
+
+      expect(destination.events.map((e) => e.name), ['good_one', 'good_two']);
+      expect(queuedKeys(), isEmpty);
+    });
+  });
+
+  group('identity changes', () {
+    test('queued events are flushed before the identity switches', () async {
+      final service = build()..trackAction(name: 'session_tail');
+      await service.identify(userId: 'user-1');
+      service.trackAction(name: 'signed_in');
+      await service.clearIdentity();
+
+      expect(destination.log.where((e) => !e.startsWith('user:null')), [
+        'send:session_tail',
+        'user:user-1',
+        'send:signed_in',
+      ]);
+      expect(destination.log.last, 'user:null');
+    });
+
+    test('a flush that hangs does not block identify forever', () {
+      fakeAsync((async) {
+        final release = Completer<void>();
+        destination.beforeSend = () => release.future;
+        final service = build()..trackAction(name: 'stuck');
+        var done = false;
+        unawaited(service.identify(userId: 'user-1').then((_) => done = true));
+        async.elapse(const Duration(seconds: 1));
+        expect(done, isFalse);
+        async.elapse(const Duration(seconds: 2));
+        expect(done, isTrue);
+        release.complete();
+        async.flushMicrotasks();
+        unawaited(service.dispose());
+        async.flushMicrotasks();
+        services.remove(service);
+      });
+    });
+
+    test('a destination that never answers setUserId is skipped', () {
+      fakeAsync((async) {
+        destination.onSetUserId = () => Completer<void>().future;
+        final service = build();
+        var done = false;
+        unawaited(service.identify(userId: 'user-1').then((_) => done = true));
+        async.elapse(const Duration(seconds: 10));
+        expect(done, isTrue);
+        unawaited(service.dispose());
+        async.flushMicrotasks();
+        services.remove(service);
+      });
+    });
+
+    test(
+      'a failing identity read never overwrites the stored identity',
+      () async {
+        final store = _ThrowingIdentityStore();
+        final service = build(identityStore: store)..trackAction(name: 'tap');
+        await service.flush();
+
+        expect(store.writes, isEmpty);
+        expect(destination.events.single.anonymousId, isNotEmpty);
+      },
+    );
   });
 
   group('errors', () {
@@ -417,4 +582,16 @@ void main() {
     expect(stored, isA<AnalyticsIdentity>());
     expect(stored!.userId, 'user-9');
   });
+}
+
+class _ThrowingIdentityStore implements IAnalyticsIdentityStore {
+  final List<AnalyticsIdentity> writes = [];
+
+  @override
+  Future<AnalyticsIdentity?> read() async =>
+      throw const StorageException(debugMessage: 'read failed');
+
+  @override
+  Future<void> write({required AnalyticsIdentity identity}) async =>
+      writes.add(identity);
 }

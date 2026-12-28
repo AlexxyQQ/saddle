@@ -18,4 +18,6 @@ abstract interface class IDriveBackupRepository {
   ResultFuture<void> restore();
 
   ResultFuture<void> setAutoBackup({required bool enabled});
+
+  Future<void> dispose();
 }

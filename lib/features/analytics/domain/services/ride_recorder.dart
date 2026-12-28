@@ -18,4 +18,6 @@ abstract interface class IRideRecorder {
   void start();
 
   Future<void> stop();
+
+  Future<void> dispose();
 }

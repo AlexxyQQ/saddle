@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -11,6 +12,7 @@ import 'package:saddle/core/network/interceptors/refresh_token_interceptor.dart'
 import 'package:saddle/core/network/network_constants.dart';
 import 'package:saddle/core/network/token_refresher.dart';
 import 'package:saddle/core/session/session.dart';
+import 'package:saddle/core/session/session_authority.dart';
 import 'package:saddle/core/session/session_manager_impl.dart';
 
 import '../../../helpers/in_memory_preferences_store.dart';
@@ -248,4 +250,205 @@ void main() {
       () => refresher.refresh(refreshToken: any(named: 'refreshToken')),
     );
   });
+
+  test(
+    'transient refresh failure is single-flighted without stampede',
+    () async {
+      final started = Completer<void>();
+      final gate = Completer<AuthTokens>();
+      when(() => refresher.refresh(refreshToken: 'r1')).thenAnswer((_) {
+        started.complete();
+        return gate.future;
+      });
+
+      final requests = [
+        for (var i = 0; i < 3; i++)
+          expectLater(
+            client.get('items/$i', decode: Decoders.object),
+            throwsA(isA<NetworkException>()),
+          ),
+      ];
+      await started.future;
+      await pumpEventQueue();
+      gate.completeError(const NetworkException());
+      await Future.wait(requests);
+
+      verify(() => refresher.refresh(refreshToken: 'r1')).called(1);
+      expect(tokenStore.tokens?.accessToken, 'old');
+    },
+  );
+
+  test('retries run in parallel after a single refresh', () async {
+    when(() => refresher.refresh(refreshToken: 'r1')).thenAnswer(
+      (_) async => const AuthTokens(accessToken: 'new', refreshToken: 'r2'),
+    );
+    final bothRetried = Completer<void>();
+    var activeRetries = 0;
+    adapter.handler = (options) async {
+      if (options.headers[AuthHeader.name] == 'Bearer new') {
+        activeRetries++;
+        if (activeRetries == 2 && !bothRetried.isCompleted) {
+          bothRetried.complete();
+        }
+        await bothRetried.future.timeout(const Duration(seconds: 2));
+        return jsonBody({'ok': true}, 200);
+      }
+      return jsonBody({'message': 'expired'}, 401);
+    };
+
+    final results = await Future.wait([
+      client.get('items/1', decode: Decoders.object),
+      client.get('items/2', decode: Decoders.object),
+    ]);
+
+    expect(results, everyElement({'ok': true}));
+    verify(() => refresher.refresh(refreshToken: 'r1')).called(1);
+  });
+
+  for (final terminal in [
+    const ValidationException(),
+    const ForbiddenException(),
+  ]) {
+    test(
+      'terminal refresh error ${terminal.runtimeType} expires session',
+      () async {
+        when(() => refresher.refresh(refreshToken: 'r1')).thenThrow(terminal);
+
+        await expectLater(
+          client.get('items', decode: Decoders.object),
+          throwsA(isA<AppException>()),
+        );
+        expect(sessionManager.status, SessionStatus.unauthenticated);
+        expect(tokenStore.tokens, isNull);
+      },
+    );
+  }
+
+  test('expire failure does not swallow original auth exception', () async {
+    final authority = _FailingExpireAuthority(generation: 1);
+    final localDio = Dio(BaseOptions(baseUrl: _baseUrl))
+      ..httpClientAdapter = adapter
+      ..interceptors.addAll([
+        AuthInterceptor(
+          authority: authority,
+          tokenStore: tokenStore,
+          baseUrl: _baseUrl,
+        ),
+        RefreshTokenInterceptor(
+          tokenStore: tokenStore,
+          authority: authority,
+          refresher: refresher,
+          retryDio: Dio(BaseOptions(baseUrl: _baseUrl))
+            ..httpClientAdapter = adapter,
+        ),
+      ]);
+    final localClient = DioApiClient(dio: localDio);
+    when(
+      () => refresher.refresh(refreshToken: 'r1'),
+    ).thenThrow(const UnauthorizedException());
+
+    await expectLater(
+      localClient.get('items', decode: Decoders.object),
+      throwsA(isA<UnauthorizedException>()),
+    );
+  });
+
+  test('clones FormData before retrying after refresh', () async {
+    when(() => refresher.refresh(refreshToken: 'r1')).thenAnswer(
+      (_) async => const AuthTokens(accessToken: 'new', refreshToken: 'r2'),
+    );
+    final original = FormData.fromMap({'name': 'doc'});
+    final seenBodies = <FormData>[];
+    adapter.handler = (options) async {
+      final data = options.data;
+      if (data is FormData) {
+        seenBodies.add(data);
+        if (!data.isFinalized) {
+          data.finalize();
+        }
+      }
+      return options.headers[AuthHeader.name] == 'Bearer new'
+          ? jsonBody({'ok': true}, 200)
+          : jsonBody({'message': 'expired'}, 401);
+    };
+
+    final result = await client.post(
+      'upload',
+      body: original,
+      decode: Decoders.object,
+    );
+
+    expect(result, {'ok': true});
+    expect(seenBodies, hasLength(2));
+    expect(seenBodies[1], isNot(same(seenBodies[0])));
+  });
+
+  test('does not retry a Stream request body', () async {
+    final stream = Stream<List<int>>.value(Uint8List.fromList([1, 2, 3]));
+
+    await expectLater(
+      client.post('upload', body: stream, decode: Decoders.object),
+      throwsA(isA<UnauthorizedException>()),
+    );
+    verifyNever(
+      () => refresher.refresh(refreshToken: any(named: 'refreshToken')),
+    );
+    expect(adapter.requests, hasLength(1));
+  });
+
+  test('replaces lowercase authorization header on retry', () async {
+    when(() => refresher.refresh(refreshToken: 'r1')).thenAnswer(
+      (_) async => const AuthTokens(accessToken: 'new', refreshToken: 'r2'),
+    );
+    final localDio = Dio(BaseOptions(baseUrl: _baseUrl))
+      ..httpClientAdapter = adapter
+      ..interceptors.add(
+        RefreshTokenInterceptor(
+          tokenStore: tokenStore,
+          authority: sessionManager,
+          refresher: refresher,
+          retryDio: Dio(BaseOptions(baseUrl: _baseUrl))
+            ..httpClientAdapter = adapter,
+        ),
+      );
+    adapter.handler = (options) async {
+      final authKeys = options.headers.keys.where(
+        (key) => key.toLowerCase() == 'authorization',
+      );
+      final hasNew = options.headers[AuthHeader.name] == 'Bearer new';
+      return hasNew && authKeys.length == 1
+          ? jsonBody({'ok': true}, 200)
+          : jsonBody({'message': 'expired'}, 401);
+    };
+
+    final response = await localDio.get<Object?>(
+      'items',
+      options: Options(
+        headers: {'authorization': 'Bearer old'},
+        extra: {RequestExtras.sessionGeneration: sessionManager.generation},
+      ),
+    );
+    expect(response.statusCode, 200);
+  });
+}
+
+class _FailingExpireAuthority implements ISessionAuthority {
+  _FailingExpireAuthority({required this.generation});
+
+  @override
+  final int generation;
+
+  @override
+  bool get isSigningOut => false;
+
+  @override
+  Future<bool> saveRefreshedTokens({
+    required int generation,
+    required AuthTokens tokens,
+  }) async => true;
+
+  @override
+  Future<void> expire({required int generation}) async {
+    throw const StorageException(debugMessage: 'disk error');
+  }
 }

@@ -1,5 +1,6 @@
+import 'dart:ui';
+
 import 'package:awesome_notifications/awesome_notifications.dart';
-import 'package:flutter/material.dart';
 
 abstract final class NotificationChannelConfig {
   static const String highImportanceKey = 'high_importance';
@@ -8,6 +9,7 @@ abstract final class NotificationChannelConfig {
       'Important notifications from the app.';
 
   static const Color accentColor = Color(0xFF9D50DD);
+  static const Color ledColor = Color(0xFFFFFFFF);
 
   static List<NotificationChannel> get channels => [
     NotificationChannel(
@@ -15,7 +17,7 @@ abstract final class NotificationChannelConfig {
       channelName: highImportanceName,
       channelDescription: highImportanceDescription,
       defaultColor: accentColor,
-      ledColor: Colors.white,
+      ledColor: ledColor,
       importance: NotificationImportance.High,
     ),
   ];

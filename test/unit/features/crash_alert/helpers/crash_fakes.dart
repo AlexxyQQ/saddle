@@ -119,10 +119,12 @@ class FakeCrashPlatform implements ICrashAlertPlatformDataSource {
 class FakeCrashPositions implements ICrashPositionDataSource {
   final controller = StreamController<CrashPosition>.broadcast(sync: true);
   CrashPosition? last;
+  Completer<CrashPosition?>? lastGate;
 
   @override
   Stream<CrashPosition> fixes() => controller.stream;
 
   @override
-  Future<CrashPosition?> lastKnown() async => last;
+  Future<CrashPosition?> lastKnown() async =>
+      lastGate != null ? await lastGate!.future : last;
 }

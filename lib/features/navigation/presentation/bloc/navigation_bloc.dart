@@ -5,6 +5,8 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:injectable/injectable.dart';
 import 'package:rxdart/rxdart.dart';
 
+import '../../../../core/services/logger/data/app_logger.dart';
+
 import '../../domain/entities/guidance_snapshot.dart';
 import '../../domain/entities/place.dart';
 import '../../domain/enums/guidance_status.dart';
@@ -97,6 +99,9 @@ class NavigationBloc extends Bloc<NavigationEvent, NavigationState> {
     Emitter<NavigationState> emit,
   ) async {
     final book = await _getBook();
+    if (emit.isDone) {
+      return;
+    }
     emit(
       book.fold(
         (failure) => state.copyWith(loaded: true, searchFailure: failure),
@@ -106,6 +111,14 @@ class NavigationBloc extends Bloc<NavigationEvent, NavigationState> {
     await emit.forEach<GuidanceSnapshot>(
       _watchGuidance(),
       onData: _withGuidance,
+      onError: (error, stackTrace) {
+        AppLogger.warning(
+          'Navigation guidance stream failed',
+          error: error,
+          stackTrace: stackTrace,
+        );
+        return state;
+      },
     );
   }
 
@@ -153,6 +166,9 @@ class NavigationBloc extends Bloc<NavigationEvent, NavigationState> {
     final result = await _searchPlaces(
       params: SearchPlacesParams(query: text, languageCode: event.languageCode),
     );
+    if (emit.isDone) {
+      return;
+    }
     emit(
       result.fold(
         (failure) => state.copyWith(searching: false, searchFailure: failure),
@@ -176,6 +192,9 @@ class NavigationBloc extends Bloc<NavigationEvent, NavigationState> {
       ),
     );
     final here = await _getCurrentPosition();
+    if (emit.isDone) {
+      return;
+    }
     if (here == null) {
       emit(state.copyWith(routing: false, noGps: true));
       return;
@@ -183,6 +202,9 @@ class NavigationBloc extends Bloc<NavigationEvent, NavigationState> {
     final result = await _planRoute(
       params: PlanRouteParams(from: here, to: event.place.point),
     );
+    if (emit.isDone) {
+      return;
+    }
     emit(
       result.fold(
         (failure) =>
@@ -208,6 +230,9 @@ class NavigationBloc extends Bloc<NavigationEvent, NavigationState> {
   ) async {
     emit(state.copyWith(stage: NavigationStage.pick, picked: null));
     final here = await _getCurrentPosition();
+    if (emit.isDone) {
+      return;
+    }
     if (here != null) {
       emit(state.copyWith(here: here));
     }
@@ -253,6 +278,9 @@ class NavigationBloc extends Bloc<NavigationEvent, NavigationState> {
     Emitter<NavigationState> emit,
   ) async {
     final result = await _acknowledgeDisclosure();
+    if (emit.isDone) {
+      return;
+    }
     emit(
       result.fold(
         (failure) => state.copyWith(searchFailure: failure),
@@ -274,7 +302,15 @@ class NavigationBloc extends Bloc<NavigationEvent, NavigationState> {
       params: StartGuidanceParams(route: route, destination: destination),
     );
     final result = await _rememberPlace(place: destination);
-    result.fold((_) {}, (book) => emit(state.copyWith(book: book)));
+    if (emit.isDone) {
+      return;
+    }
+    result.fold(
+      (failure) => AppLogger.warning(
+        'Failed to remember navigation place: ${failure.messageKey}',
+      ),
+      (book) => emit(state.copyWith(book: book)),
+    );
   }
 
   Future<void> _onGuidanceStopped(
@@ -287,7 +323,15 @@ class NavigationBloc extends Bloc<NavigationEvent, NavigationState> {
     Emitter<NavigationState> emit,
   ) async {
     final result = await _forgetPlace(place: event.place);
-    result.fold((_) {}, (book) => emit(state.copyWith(book: book)));
+    if (emit.isDone) {
+      return;
+    }
+    result.fold(
+      (failure) => AppLogger.warning(
+        'Failed to forget navigation place: ${failure.messageKey}',
+      ),
+      (book) => emit(state.copyWith(book: book)),
+    );
   }
 
   Future<void> _onSavedChanged(
@@ -297,6 +341,14 @@ class NavigationBloc extends Bloc<NavigationEvent, NavigationState> {
     final result = await _setSavedPlace(
       params: SetSavedPlaceParams(kind: event.kind, place: event.place),
     );
-    result.fold((_) {}, (book) => emit(state.copyWith(book: book)));
+    if (emit.isDone) {
+      return;
+    }
+    result.fold(
+      (failure) => AppLogger.warning(
+        'Failed to save navigation place: ${failure.messageKey}',
+      ),
+      (book) => emit(state.copyWith(book: book)),
+    );
   }
 }

@@ -33,4 +33,36 @@ void main() {
       );
     });
   });
+
+  group('safeImageUrl', () {
+    test('allows https only', () {
+      expect(
+        NotificationDisplayHelper.safeImageUrl(
+          raw: 'https://cdn.example.com/a.png',
+        ),
+        'https://cdn.example.com/a.png',
+      );
+    });
+
+    test('rejects other schemes and malformed values', () {
+      for (final raw in [
+        'http://cdn.example.com/a.png',
+        'file:///etc/passwd',
+        'asset://images/a.png',
+        'content://media/1',
+        'javascript:alert(1)',
+        'https://',
+        '//cdn.example.com/a.png',
+        'not a url',
+        '',
+        null,
+      ]) {
+        expect(
+          NotificationDisplayHelper.safeImageUrl(raw: raw),
+          isNull,
+          reason: '$raw',
+        );
+      }
+    });
+  });
 }

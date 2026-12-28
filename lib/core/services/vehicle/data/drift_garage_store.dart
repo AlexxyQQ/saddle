@@ -4,6 +4,7 @@ import 'package:drift/drift.dart';
 import 'package:injectable/injectable.dart';
 
 import '../../../error/app_exception.dart';
+import '../../../generic/data/async_lock.dart';
 import '../../../storage/database/app_database.dart';
 import '../../../storage/key_value_stores.dart';
 import '../domain/entities/garage.dart';
@@ -28,6 +29,7 @@ class DriftGarageStore implements IGarageStore {
   final AppDatabase _db;
   final IPreferencesStore _prefs;
   final DateTime Function() _clock;
+  final AsyncLock _lock = AsyncLock();
   final _changes = StreamController<Garage>.broadcast(sync: true);
   Garage _garage = const Garage();
 
@@ -181,7 +183,6 @@ class DriftGarageStore implements IGarageStore {
             ),
             detected: Value(model != null && vehicle.detected),
             added: existing?.added ?? _clock().millisecondsSinceEpoch ~/ 1000,
-            displayCode: Value(existing?.displayCode),
           ),
         );
   }
@@ -207,7 +208,7 @@ class DriftGarageStore implements IGarageStore {
 
   Future<void> _guard(Future<void> Function() body) async {
     try {
-      await body();
+      await _lock.synchronized(body);
     } on AppException {
       rethrow;
     } on Object catch (error) {

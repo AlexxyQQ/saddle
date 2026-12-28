@@ -13,6 +13,11 @@ Stream<T> guardStream<T>(Stream<T> source) => source.transform(
         return;
       }
       if (error is AppException) {
+        if (error is ParseException ||
+            error is StorageException ||
+            error is UnknownException) {
+          GuardErrorHook.report(error.cause ?? error, stack);
+        }
         sink.addError(mapExceptionToFailure(error), stack);
         return;
       }

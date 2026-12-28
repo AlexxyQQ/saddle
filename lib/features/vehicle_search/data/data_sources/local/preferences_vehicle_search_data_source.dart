@@ -38,7 +38,6 @@ class PreferencesVehicleSearchDataSource
   }
 
   @override
-  @override
   @disposeMethod
   Future<void> dispose() => _changes.close();
 }

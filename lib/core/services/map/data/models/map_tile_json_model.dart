@@ -24,6 +24,20 @@ abstract class MapTileJsonModel with _$MapTileJsonModel {
     if (template == null) {
       throw const ParseException(debugMessage: 'TileJSON lists no tiles');
     }
+    final uri = Uri.tryParse(template);
+    if (uri == null ||
+        uri.scheme != 'https' ||
+        uri.host.isEmpty ||
+        !template.contains('{z}') ||
+        !template.contains('{x}') ||
+        !template.contains('{y}')) {
+      throw const ParseException(debugMessage: 'TileJSON tile URL is invalid');
+    }
+    if (minzoom < 0 || maxzoom < minzoom) {
+      throw const ParseException(
+        debugMessage: 'TileJSON zoom range is invalid',
+      );
+    }
     return MapTileSource(
       urlTemplate: template,
       minZoom: minzoom,

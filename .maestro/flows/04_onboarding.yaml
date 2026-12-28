@@ -1,7 +1,7 @@
 # Onboarding: a first run starts on the launch page, the back chevrons step
 # back one page, and "Pair later" opens Dashboard. A second launch (state kept)
 # skips onboarding. Needs no backend or vehicle: pairing is skipped.
-appId: com.aayushpandey.saddle
+appId: ${APP_ID}
 tags: [smoke, onboarding]
 ---
 - launchApp:

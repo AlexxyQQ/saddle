@@ -53,9 +53,6 @@ dart run tool/comment_lint.dart --prune
 dart run tool/rule_lint.dart --prune
 ```
 
-Use [delete-comment](../.agents/skills/delete-comment/SKILL.md) for follow-up
-comment audits.
-
 ## Changed-file generation
 
 Run `rps gen:changed` for Build Runner during local development. The script

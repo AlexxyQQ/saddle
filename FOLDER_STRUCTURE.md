@@ -13,7 +13,7 @@ Coding conventions with do/don't examples live in [RULES.md](RULES.md).
 ├── android/ ios/   native projects; edit only when needed
 ├── env/            per-flavor compile-time config (*.example.json tracked, real *.json ignored)
 ├── docs/           MAESTRO, FLAVORS, GOOGLE_DRIVE, PLATFORM_SETUP, adr/, design/
-├── scripts/        firebase_init.sh, run_ios.sh, maestro.sh
+├── scripts/        build_and_publish.sh, firebase_init.sh, run_ios.sh, maestro.sh
 ├── .maestro/       Maestro end-to-end flows
 ├── tool/           lint and incremental code-generation tooling
 ├── rps.yaml        local development scripts
@@ -43,7 +43,8 @@ The only upward reference is generated: feature route files import the route cla
 
 | Path | Purpose |
 |---|---|
-| `bootstrap.dart`, `app.dart` | error handling, DI setup, session restore, `MaterialApp.router` with the global providers |
+| `bootstrap.dart`, `app.dart` | error handling, DI setup, session restore, bounded service init, isolated background starts, `MaterialApp.router` with the global providers |
+| `error/` | `AppErrorReporter` and `StartupErrorApp` (offline fallback shown when startup fails) |
 | `theme/app_theme.dart` | Root Material 3 light and dark themes |
 | `di/service_locator.dart` | get_it + injectable registration for the bootstrap-owned locator |
 | `router/app_router.dart` | `AppRouter` (auto_route): composes the routes of every feature; registered as `RootStackRouter` |
@@ -89,7 +90,11 @@ core/services/<name>/
 | `services/analytics/` | per-user action, navigation and error analytics with local and remote destinations |
 | `services/logger/` | redacting logger (`ILoggerService`, static `AppLogger`) with pluggable sinks |
 | `services/navigation/` | `NavigationService` over a `RootStackRouter` (the app supplies `AppRouter`) |
-| `services/notification/` | FCM + local notifications (optional module) |
+| `services/notification/` | FCM + local notifications |
+| `services/firebase/` | `FirebaseSetup`: optional init that skips placeholder `YOUR_*` config |
+| `services/lifecycle/` | app lifecycle observation |
+| `services/map/` | map tiles and base map selection |
+| `services/vehicle/` | `PairedVehicle`, garage store, BLE link and cluster protocol, display sync |
 
 ### `features/`
 
@@ -102,9 +107,11 @@ features/<name>/
 └── presentation/    bloc/, routes/ (route table), views/{wrappers (route shell, provides the bloc), screens, widgets}
 ```
 
-Current features: `splash` (presentation only), `onboarding`, `dashboard`, `analytics` (rides, history, replay),
-`care` (service log and reminders), `ride_assist` (calls, directions and text on the display), `vehicle_search`
-(background reconnect), `vehicle_settings` (display settings, Drive backup), `weather`, `app_settings` (locale
+Current features: `splash` (presentation only), `onboarding`, `dashboard` (home tab and card slots), `analytics`
+(rides, history, replay, missed-ride detection), `care` (service log and reminders), `crash_alert` (best-effort crash
+detection, countdown, emergency contacts), `navigation` (in-app turn-by-turn), `ride_assist` (calls, directions and
+text on the display), `vehicle_search` (background reconnect), `vehicle_settings` (display settings, local and Drive
+backup), `vehicle_status` (live readings, health, tyres, trips, laps), `weather`, `app_settings` (locale
 preference, non-secret) and `permission` (permission and status enums, one spec table, one bloc, one screen, one guard).
 
 ## Layering rules

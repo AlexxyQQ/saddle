@@ -40,9 +40,11 @@ class NotificationDisplayHelper {
     if (title == null && body == null) {
       return;
     }
-    final imageUrl = defaultTargetPlatform == TargetPlatform.iOS
-        ? notification?.apple?.imageUrl
-        : notification?.android?.imageUrl;
+    final imageUrl = safeImageUrl(
+      raw: defaultTargetPlatform == TargetPlatform.iOS
+          ? notification?.apple?.imageUrl
+          : notification?.android?.imageUrl,
+    );
 
     try {
       await _awesome.createNotification(
@@ -95,6 +97,15 @@ class NotificationDisplayHelper {
   Future<void> cancel({required int id}) => _awesome.cancel(id);
 
   Future<void> cancelAll() => _awesome.cancelAll();
+
+  @visibleForTesting
+  static String? safeImageUrl({required String? raw}) {
+    final uri = raw == null ? null : Uri.tryParse(raw.trim());
+    if (uri == null || uri.scheme != 'https' || uri.host.isEmpty) {
+      return null;
+    }
+    return uri.toString();
+  }
 
   @visibleForTesting
   static int notificationIdFor({required RemoteMessage message}) {

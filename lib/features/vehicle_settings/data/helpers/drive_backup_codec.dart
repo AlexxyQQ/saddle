@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:cryptography/cryptography.dart';
 
 import '../../../../core/error/app_exception.dart';
+import 'drive_failure_mapper.dart';
 
 abstract final class DriveBackupCodec {
   static const String fileName = 'saddle-backup.json.gz';
@@ -20,7 +21,33 @@ abstract final class DriveBackupCodec {
     try {
       final compressed =
           bytes.length > 1 && bytes[0] == 0x1f && bytes[1] == 0x8b;
-      return utf8.decode(compressed ? gzip.decode(bytes) : bytes);
+      if (!compressed) {
+        if (bytes.length > maxBytes) {
+          throw const ValidationException(
+            statusCode: DriveFailureMapper.tooLarge,
+          );
+        }
+        return utf8.decode(bytes);
+      }
+      final builder = BytesBuilder(copy: false);
+      final sink = ByteConversionSink.withCallback((chunk) {
+        builder.add(chunk);
+        if (builder.length > maxBytes) {
+          throw const ValidationException(
+            statusCode: DriveFailureMapper.tooLarge,
+          );
+        }
+      });
+      final gzipSink = gzip.decoder.startChunkedConversion(sink);
+      const sliceSize = 64 * 1024;
+      for (var offset = 0; offset < bytes.length; offset += sliceSize) {
+        final end = offset + sliceSize < bytes.length
+            ? offset + sliceSize
+            : bytes.length;
+        gzipSink.add(bytes.sublist(offset, end));
+      }
+      gzipSink.close();
+      return utf8.decode(builder.takeBytes());
     } on FormatException catch (error) {
       throw ParseException(debugMessage: 'backup encoding', cause: error);
     }

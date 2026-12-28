@@ -5,6 +5,7 @@ import 'package:injectable/injectable.dart';
 
 import '../../../../core/error/failure.dart';
 import '../../../../core/error/typedef.dart';
+import '../../../../core/services/logger/data/app_logger.dart';
 import '../../domain/entities/drive_backup_status.dart';
 import '../../domain/usecases/backup_to_drive_use_case.dart';
 import '../../domain/usecases/connect_drive_use_case.dart';
@@ -34,7 +35,16 @@ class DriveBackupCubit extends Cubit<DriveBackupState> {
        _setAutoBackup = setAutoBackup,
        super(DriveBackupState(status: connection.current)) {
     _statuses = watchStatus().listen(
-      (status) => emit(state.withStatus(status: status)),
+      (status) {
+        if (!isClosed) {
+          emit(state.withStatus(status: status));
+        }
+      },
+      onError: (Object error, StackTrace stackTrace) => AppLogger.warning(
+        'Drive backup status stream failed',
+        error: error,
+        stackTrace: stackTrace,
+      ),
     );
   }
 

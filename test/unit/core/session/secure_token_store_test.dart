@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:saddle/core/error/app_exception.dart';
 import 'package:saddle/core/session/secure_token_store.dart';
 import 'package:saddle/core/session/session.dart';
 import 'package:saddle/core/storage/key_value_stores.dart';
@@ -83,5 +84,33 @@ void main() {
       const AuthTokens(accessToken: 'secret').toString(),
       isNot(contains('secret')),
     );
+  });
+
+  test('read clears stale cache when storage becomes empty', () async {
+    await store.save(
+      tokens: const AuthTokens(accessToken: 'a', refreshToken: 'r'),
+    );
+    secure.values.clear();
+    final fresh = SecureTokenStore(secureStore: secure);
+    expect(await fresh.read(), isNull);
+  });
+
+  test('read throws StorageException for corrupt JSON payload', () async {
+    secure.values[SecureTokenStore.pairKey] = '{bad-json';
+    await expectLater(
+      store.read(),
+      throwsA(
+        isA<StorageException>().having(
+          (e) => e.cause,
+          'cause',
+          isA<FormatException>(),
+        ),
+      ),
+    );
+  });
+
+  test('read treats empty accessToken as absent', () async {
+    secure.values[SecureTokenStore.pairKey] = '{"access":"","refresh":"r"}';
+    expect(await store.read(), isNull);
   });
 }

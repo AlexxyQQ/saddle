@@ -3,6 +3,7 @@ import 'package:injectable/injectable.dart';
 
 import '../../domain/analytics_destination.dart';
 import '../../domain/analytics_event.dart';
+import '../../domain/analytics_rejected_exception.dart';
 import '../analytics_event_json.dart';
 import '../helpers/analytics_names.dart';
 
@@ -30,15 +31,27 @@ class ApiAnalyticsDestination implements IAnalyticsDestination {
     if (events.isEmpty) {
       return;
     }
-    await _dio.post<void>(
-      _endpoint,
-      data: {
-        'sent_at': DateTime.now().toUtc().toIso8601String(),
-        'events': [
-          for (final event in events)
-            AnalyticsEventJson.encodeEvent(event: event),
-        ],
-      },
-    );
+    try {
+      await _dio.post<void>(
+        _endpoint,
+        data: {
+          'sent_at': DateTime.now().toUtc().toIso8601String(),
+          'events': [
+            for (final event in events)
+              AnalyticsEventJson.encodeEvent(event: event),
+          ],
+        },
+      );
+    } on DioException catch (e) {
+      final status = e.response?.statusCode;
+      if (status != null &&
+          status >= 400 &&
+          status < 500 &&
+          status != 408 &&
+          status != 429) {
+        throw AnalyticsRejectedException(statusCode: status);
+      }
+      rethrow;
+    }
   }
 }

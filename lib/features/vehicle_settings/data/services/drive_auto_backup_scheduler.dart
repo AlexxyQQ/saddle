@@ -64,6 +64,9 @@ class DriveAutoBackupScheduler implements IDriveAutoBackup {
   }
 
   void _schedule() {
+    if (_saves == null) {
+      return;
+    }
     final status = _repository.status;
     if (!status.connected || !status.autoBackup) {
       return;
@@ -78,14 +81,17 @@ class DriveAutoBackupScheduler implements IDriveAutoBackup {
 
   Future<void> _run() async {
     _timer = null;
-    if (_running || _activity.current.recording) {
+    if (_saves == null || _running || _activity.current.recording) {
       return;
     }
     _pending = false;
     _running = true;
-    await _repository.backup(trigger: DriveBackupTrigger.automatic);
-    _running = false;
-    if (_pending) {
+    try {
+      await _repository.backup(trigger: DriveBackupTrigger.automatic);
+    } finally {
+      _running = false;
+    }
+    if (_pending && _saves != null) {
       _schedule();
     }
   }

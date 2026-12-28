@@ -4,6 +4,7 @@ import android.app.Notification
 import android.app.Person
 import android.content.ComponentName
 import android.os.Build
+import android.os.SystemClock
 import android.provider.Telephony
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
@@ -11,6 +12,8 @@ import android.service.notification.StatusBarNotification
 class RideNotificationListener : NotificationListenerService() {
     private val turnIcons by lazy { MapsTurnIcons(applicationContext) }
     private var music: NowPlayingWatcher? = null
+    private var cachedSms: Set<String>? = null
+    private var cachedSmsAt = 0L
 
     override fun onListenerConnected() {
         val shade = activeShade()
@@ -87,9 +90,15 @@ class RideNotificationListener : NotificationListenerService() {
             pkg in sms
     }
 
+    // The default SMS app rarely changes; avoid a binder call on every notification.
     private fun smsPackages(): Set<String> {
+        val now = SystemClock.elapsedRealtime()
+        cachedSms?.let { if (now - cachedSmsAt < SMS_CACHE_MS) return it }
         val defaultSms = runCatching { Telephony.Sms.getDefaultSmsPackage(this) }.getOrNull()
-        return if (defaultSms.isNullOrBlank()) SMS_PACKAGES else SMS_PACKAGES + defaultSms
+        return (if (defaultSms.isNullOrBlank()) SMS_PACKAGES else SMS_PACKAGES + defaultSms).also {
+            cachedSms = it
+            cachedSmsAt = now
+        }
     }
 
     private fun countMessages(
@@ -174,6 +183,7 @@ class RideNotificationListener : NotificationListenerService() {
     private companion object {
         const val EXTRA_CALL_TYPE = "android.callType"
         const val HOLDER = "notificationListener"
+        const val SMS_CACHE_MS = 60_000L
         val WHATSAPP_PACKAGES = setOf("com.whatsapp", "com.whatsapp.w4b")
         val FACEBOOK_PACKAGES = setOf(
             "com.facebook.orca",

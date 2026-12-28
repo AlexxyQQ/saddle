@@ -11,4 +11,6 @@ abstract interface class IClusterControl {
   ResultFuture<void> setBrightness({required int level});
 
   ResultFuture<void> setTurnSignalCutoff({required bool enabled});
+
+  Future<void> dispose();
 }

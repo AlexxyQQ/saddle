@@ -18,3 +18,4 @@ edges:
 ---
 
 - AppPermission has 9 values; phone, sms, callLog, background and notificationListener are Android only. callLog is requested with the phone group; contacts are requested with phone. iOS location can ask for Always so ride tracking starts after a background reconnect. A skipped permission is a product choice and does not grant access. Adding one: enum, platform_permissions.dart, permission_content.dart, 4 translation keys. <!-- id:8b2e -->
+- PermissionBloc serialises per-permission OS check/request with AsyncLock. PermissionScreen._finish pops if router.canPop() else replaceAll([SplashRoute]) so a deep-linked /permission/:p never bypasses onboarding. SplashScreen awaits router.replaceAll and only calls INotificationLaunch.openPendingLaunchDestination when onboarded. Widget tests landing on onboarding must not pumpAndSettle (infinite animations). <!-- id:2ab2 -->

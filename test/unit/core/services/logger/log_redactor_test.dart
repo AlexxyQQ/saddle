@@ -44,6 +44,100 @@ void main() {
     expect(LogRedactor.redact(text), text);
   });
 
+  test('ReDoS: huge JWT-like input finishes quickly and is truncated', () {
+    final input = 'eyJ' * 40000;
+    final sw = Stopwatch()..start();
+    final out = LogRedactor.redact(input);
+    sw.stop();
+    expect(sw.elapsedMilliseconds, lessThan(50));
+    expect(out.length, lessThanOrEqualTo(LogRedactor.maxLength + 32));
+    expect(out, endsWith(LogRedactor.truncationMarker));
+  });
+
+  test('ReDoS: long key-like runs stay fast', () {
+    final sw = Stopwatch()..start();
+    LogRedactor.redact('a' * 20000);
+    LogRedactor.redact('token ' * 3000);
+    LogRedactor.redact('Bearer ${'a' * 20000}');
+    sw.stop();
+    expect(sw.elapsedMilliseconds, lessThan(200));
+  });
+
+  group('previously leaked shapes', () {
+    final cases = <String, String>{
+      'prefixed key': 'user_password=hunter2',
+      'camelCase key': 'clientSecret: hunter2',
+      'dashed header key': 'x-auth-token: hunter2',
+      'json number': '{"pin":123456}',
+      'json bool': '{"token":true}',
+      'json null-ish': '{"secret":null}',
+      'json single quote': "{'password': 'hunter2'}",
+      'escaped quotes': r'{\"password\":\"hunter2\"}',
+      'quoted kv': 'password="hunter2 two"',
+      'single quoted kv': "password='hunter2 two'",
+      'url userinfo': 'https://bob:hunter2@host.io/x',
+      'url userinfo token only': 'https://hunter2@host.io/x',
+      'auth header': 'Authorization: Bearer hunter2',
+      'basic header': 'Authorization: Basic hunter2',
+      'cookie header': 'Cookie: a=hunter2; b=other',
+      'session id': 'session_id=hunter2',
+      'sessionID camel': 'sessionID=hunter2',
+      'oauth code param': 'https://x.io/cb?code=hunter2&state=1',
+      'map toString': '{user: bob, password: hunter2}',
+      'bare bearer token': 'sent Bearer abc123def456ghi789',
+      'signature': 'signature=hunter2',
+    };
+    for (final MapEntry(key: name, value: input) in cases.entries) {
+      test(name, () {
+        final out = LogRedactor.redact(input);
+        expect(out, isNot(contains('hunter2')));
+        expect(out, isNot(contains('abc123def456ghi789')));
+        expect(out, contains(mask));
+      });
+    }
+
+    test('cookie redaction covers every cookie pair', () {
+      expect(
+        LogRedactor.redact('Cookie: a=1; b=other'),
+        isNot(contains('other')),
+      );
+    });
+
+    test('escaped and quoted values keep their quoting', () {
+      expect(
+        LogRedactor.redact(r'{\"password\":\"x\",\"user\":\"bob\"}'),
+        r'{\"password\":\"<redacted>\",\"user\":\"bob\"}',
+      );
+      expect(
+        LogRedactor.redact('{"pin":1234,"a":1}'),
+        '{"pin":<redacted>,"a":1}',
+      );
+    });
+  });
+
+  group('prose and unrelated words are preserved', () {
+    const texts = [
+      'basic information about bearer of news',
+      'Basic Information',
+      'the bearer of bad tidings',
+      'decode the keycode and unpin it',
+      'status code: 200 for /api/todos',
+      'tokenizer=fast skipped',
+      'Loaded 12 todos from /api/todos in 30 ms',
+      'time 12:30 elapsed',
+    ];
+    for (final text in texts) {
+      test(text, () => expect(LogRedactor.redact(text), text));
+    }
+  });
+
+  test('unrelated keys next to secrets are untouched', () {
+    expect(
+      LogRedactor.redact('note: password=hunter2 user=bob'),
+      'note: password=$mask user=bob',
+    );
+  });
+
   test('redactHeaders masks auth and cookie headers case-insensitively', () {
     final out = LogRedactor.redactHeaders({
       'authorization': 'Bearer x',
@@ -55,5 +149,10 @@ void main() {
     expect(out['Cookie'], mask);
     expect(out['Set-Cookie'], mask);
     expect(out['Accept'], 'application/json');
+  });
+
+  test('redactHeaders masks custom secret-looking headers', () {
+    final out = LogRedactor.redactHeaders({'X-Auth-Token': 'abc'});
+    expect(out['X-Auth-Token'], mask);
   });
 }

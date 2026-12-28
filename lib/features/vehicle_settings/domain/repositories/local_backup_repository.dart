@@ -16,4 +16,6 @@ abstract interface class ILocalBackupRepository {
   ResultFuture<void> restore();
 
   ResultFuture<void> setAutoBackup({required bool enabled});
+
+  Future<void> dispose();
 }

@@ -177,9 +177,13 @@ class LocalBackupRepositoryImpl implements ILocalBackupRepository {
     }
   }
 
+  @override
+  @disposeMethod
+  Future<void> dispose() => _status.close();
+
   LocalBackupStatus _publish() {
     final next = _preferences.read();
-    if (next != _status.value) {
+    if (!_status.isClosed && next != _status.value) {
       _status.add(next);
     }
     return next;

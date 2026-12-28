@@ -113,6 +113,32 @@ void main() {
     expect(steps.hasListener, isFalse);
   });
 
+  test('concurrent watch calls keep only the latest subscription', () async {
+    final cancelGate = Completer<void>();
+    final first = StreamController<NavStep?>.broadcast(
+      onCancel: () => cancelGate.future,
+    );
+    final second = StreamController<NavStep?>.broadcast();
+    final third = StreamController<NavStep?>.broadcast();
+    final streams = [first.stream, second.stream, third.stream];
+    var calls = 0;
+    when(() => watch()).thenAnswer((_) => streams[calls++]);
+    final cubit = build();
+    await cubit.watch();
+    final stale = cubit.watch();
+    final latest = cubit.watch();
+    cancelGate.complete();
+    await Future.wait([stale, latest]);
+    expect(first.hasListener, isFalse);
+    expect(second.hasListener, isTrue);
+    expect(third.hasListener, isFalse);
+    await cubit.close();
+    expect(second.hasListener, isFalse);
+    await first.close();
+    await second.close();
+    await third.close();
+  });
+
   test('state text', () {
     const active = DashboardNavigationState(
       status: DashboardNavigationStatus.active,

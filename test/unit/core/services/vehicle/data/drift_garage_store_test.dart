@@ -413,12 +413,52 @@ void main() {
       expect(store.current.bikes, hasLength(1));
     });
 
+    test(
+      'removing a scooter preserves its historical rides and care rows',
+      () async {
+        await store.add(address: 'AA:01', name: 'Comet');
+        await db.customStatement(
+          "INSERT INTO rides (id, start, end_t, bike) VALUES (1, 1, 2, 'AA:01')",
+        );
+        await db.customStatement(
+          "INSERT INTO items (bike, item) VALUES ('AA:01', 'oil')",
+        );
+        await store.remove(address: 'AA:01');
+
+        expect(store.current.bikes, isEmpty);
+        final rideCount = await db
+            .customSelect('SELECT COUNT(*) AS c FROM rides')
+            .map((row) => row.read<int>('c'))
+            .getSingle();
+        final itemCount = await db
+            .customSelect('SELECT COUNT(*) AS c FROM items')
+            .map((row) => row.read<int>('c'))
+            .getSingle();
+        expect(rideCount, 1);
+        expect(itemCount, 1);
+      },
+    );
+
     test('removing the last scooter clears the selection', () async {
       await store.add(address: 'AA:01', name: 'Comet');
       await store.remove(address: 'AA:01');
       expect(store.current, const Garage());
       expect(prefs.getString(key: DriftGarageStore.selectedKey), isNull);
     });
+  });
+
+  test('concurrent writes are applied in order and keep the code', () async {
+    await store.add(address: 'AA:01', name: 'Comet');
+    await Future.wait([
+      store.setDisplayCode(address: 'AA:01', code: 0x27),
+      store.save(
+        vehicle: const PairedVehicle(address: 'AA:01', name: 'Comet 2'),
+      ),
+      store.rename(address: 'AA:01', name: 'Comet 3'),
+    ]);
+    final bike = store.current.bikes.single;
+    expect(bike.displayCode, 0x27);
+    expect(bike.name, 'Comet 3');
   });
 
   test('selecting an unknown scooter falls back to the first', () async {

@@ -1,5 +1,5 @@
 # Smoke: app launches, splash hands over to onboarding, which is completed, and Dashboard appears.
-appId: com.aayushpandey.saddle
+appId: ${APP_ID}
 tags: [smoke]
 ---
 - runFlow: _shared/launch.yaml

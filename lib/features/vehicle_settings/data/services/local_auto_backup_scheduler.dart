@@ -83,7 +83,7 @@ class LocalAutoBackupScheduler implements ILocalAutoBackup {
   }
 
   void _schedule() {
-    if (!_repository.status.autoBackup) {
+    if (_tableChanges == null || !_repository.status.autoBackup) {
       return;
     }
     _pending = true;
@@ -96,14 +96,17 @@ class LocalAutoBackupScheduler implements ILocalAutoBackup {
 
   Future<void> _run() async {
     _timer = null;
-    if (_running || _activity.current.recording) {
+    if (_tableChanges == null || _running || _activity.current.recording) {
       return;
     }
     _pending = false;
     _running = true;
-    await _repository.backup(trigger: LocalBackupTrigger.automatic);
-    _running = false;
-    if (_pending) {
+    try {
+      await _repository.backup(trigger: LocalBackupTrigger.automatic);
+    } finally {
+      _running = false;
+    }
+    if (_pending && _tableChanges != null) {
       _schedule();
     }
   }

@@ -70,4 +70,32 @@ void main() {
       ),
     );
   });
+
+  test(
+    'removeByPrefix attempts all matching keys before rethrowing first error',
+    () async {
+      final firstError = Exception('first');
+      when(
+        () => prefs.keys,
+      ).thenReturn({'session.a', 'session.b', 'session.c'});
+      when(() => prefs.remove('session.a')).thenThrow(firstError);
+      when(() => prefs.remove('session.b')).thenAnswer((_) async {});
+      when(() => prefs.remove('session.c')).thenThrow(Exception('second'));
+
+      await expectLater(
+        store.removeByPrefix(prefix: 'session.'),
+        throwsA(
+          isA<StorageException>().having(
+            (e) => e.cause,
+            'cause',
+            same(firstError),
+          ),
+        ),
+      );
+
+      verify(() => prefs.remove('session.a')).called(1);
+      verify(() => prefs.remove('session.b')).called(1);
+      verify(() => prefs.remove('session.c')).called(1);
+    },
+  );
 }

@@ -4,6 +4,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:injectable/injectable.dart';
 
 import '../../../../core/error/typedef.dart';
+import '../../../../core/generic/data/async_lock.dart';
 import '../../domain/entities/ride_record.dart';
 import '../../domain/usecases/delete_ride_use_case.dart';
 import '../../domain/usecases/get_ride_detail_use_case.dart';
@@ -38,6 +39,7 @@ class RideDetailBloc extends Bloc<RideDetailEvent, RideDetailState> {
   final RenameRideUseCase _renameRide;
   final StarRideUseCase _starRide;
   final DeleteRideUseCase _deleteRide;
+  final AsyncLock _mutationLock = AsyncLock();
 
   Future<void> _start(
     RideDetailStarted event,
@@ -70,9 +72,9 @@ class RideDetailBloc extends Bloc<RideDetailEvent, RideDetailState> {
   Future<void> _rename(
     RideDetailRenamed event,
     Emitter<RideDetailState> emit,
-  ) async {
+  ) => _mutationLock.synchronized(() async {
     final record = state.record;
-    if (record == null) {
+    if (emit.isDone || record == null) {
       return;
     }
     final trimmed = event.name.trim();
@@ -81,14 +83,14 @@ class RideDetailBloc extends Bloc<RideDetailEvent, RideDetailState> {
       updated: record.copyWith(name: trimmed.isEmpty ? null : trimmed),
       save: () => _renameRide(id: record.id, name: event.name),
     );
-  }
+  });
 
   Future<void> _star(
     RideDetailStarToggled event,
     Emitter<RideDetailState> emit,
-  ) async {
+  ) => _mutationLock.synchronized(() async {
     final record = state.record;
-    if (record == null) {
+    if (emit.isDone || record == null) {
       return;
     }
     await _update(
@@ -96,7 +98,7 @@ class RideDetailBloc extends Bloc<RideDetailEvent, RideDetailState> {
       updated: record.copyWith(starred: !record.starred),
       save: () => _starRide(id: record.id, starred: !record.starred),
     );
-  }
+  });
 
   Future<void> _delete(
     RideDetailDeleted event,

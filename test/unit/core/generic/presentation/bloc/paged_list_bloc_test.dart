@@ -432,6 +432,112 @@ void main() {
     });
   });
 
+  group('generation and serialization', () {
+    test('a mutation during a refresh forces the refresh to refetch', () async {
+      fetcher.responses.add(page([1, 2]));
+      final bloc = build()..add(const PagedListStarted());
+      await pumpEventQueue();
+
+      bloc.add(const PagedListRefreshed());
+      await pumpEventQueue();
+      await bloc.serialized(() async {});
+      fetcher.pending[0].complete(page([9]));
+      await pumpEventQueue();
+
+      expect(bloc.state.items, [1, 2]);
+      expect(fetcher.requests, hasLength(3));
+
+      fetcher.pending[1].complete(page([7]));
+      await pumpEventQueue();
+
+      expect(bloc.state.items, [7]);
+      expect(bloc.state.isRefreshing, isFalse);
+      await bloc.close();
+    });
+
+    test('a load never commits while a mutation is running', () async {
+      fetcher.responses.add(page([1, 2]));
+      final bloc = build()..add(const PagedListStarted());
+      await pumpEventQueue();
+      final gate = Completer<void>();
+      final mutation = bloc.serialized(() => gate.future);
+
+      bloc.add(const PagedListRefreshed());
+      await pumpEventQueue();
+      fetcher.pending[0].complete(page([5]));
+      await pumpEventQueue();
+
+      expect(bloc.state.items, [1, 2]);
+
+      gate.complete();
+      await mutation;
+      await pumpEventQueue();
+      expect(fetcher.requests, hasLength(3));
+      fetcher.pending[1].complete(page([6]));
+      await pumpEventQueue();
+
+      expect(bloc.state.items, [6]);
+      await bloc.close();
+    });
+
+    test('serialized returns the action result and runs in order', () async {
+      final bloc = build();
+      final order = <int>[];
+
+      final first = bloc.serialized(() async {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+        order.add(1);
+        return 'a';
+      });
+      final second = bloc.serialized(() async {
+        order.add(2);
+        return 'b';
+      });
+
+      expect(await first, 'a');
+      expect(await second, 'b');
+      expect(order, [1, 2]);
+      await bloc.close();
+    });
+
+    test('an A to B to A query switch drops the first A result', () async {
+      fetcher.responses.add(page([1, 2]));
+      final bloc = build()..add(const PagedListStarted());
+      await pumpEventQueue();
+
+      bloc.add(const PagedListQueryChanged('a'));
+      await pumpEventQueue();
+      bloc.add(const PagedListQueryChanged('b'));
+      await pumpEventQueue();
+      bloc.add(const PagedListQueryChanged('a'));
+      await pumpEventQueue();
+
+      fetcher.pending[2].complete(page([3]));
+      await pumpEventQueue();
+      fetcher.pending[0].complete(page([100]));
+      await pumpEventQueue();
+
+      expect(bloc.state.query, 'a');
+      expect(bloc.state.items, [3]);
+      await bloc.close();
+    });
+
+    test('next page appends only items with an unseen id', () async {
+      fetcher.responses.addAll([
+        page([1, 2]),
+        page([2, 3]),
+      ]);
+      final bloc = IdentifiedBloc(fetcher.call)..add(const PagedListStarted());
+      await pumpEventQueue();
+
+      bloc.add(const PagedListNextPageRequested());
+      await pumpEventQueue();
+
+      expect(bloc.state.items, [1, 2, 3]);
+      await bloc.close();
+    });
+  });
+
   group('load hooks', () {
     test('report each load start and each failure once', () async {
       fetcher.responses
@@ -498,9 +604,20 @@ class RecordingBloc extends PagedListBloc<int, String> {
   final failures = <Failure>[];
 
   @override
-  void onLoadStarted({required PagedListEvent event}) =>
-      started.add(event.runtimeType);
+  Object? onLoadStarted({required PagedListEvent event}) {
+    started.add(event.runtimeType);
+    return null;
+  }
 
   @override
-  void onLoadFailed({required Failure failure}) => failures.add(failure);
+  void onLoadFailed({required Failure failure, Object? token}) =>
+      failures.add(failure);
+}
+
+class IdentifiedBloc extends PagedListBloc<int, String> {
+  IdentifiedBloc(PageFetcher<int, String> fetchPage)
+    : super(fetchPage: fetchPage, initialQuery: '', pageSize: 2);
+
+  @override
+  Object? itemId({required int item}) => item;
 }

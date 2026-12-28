@@ -16,6 +16,9 @@ class _FakeAuthority implements ISessionAuthority {
   int generation = 7;
 
   @override
+  bool isSigningOut = false;
+
+  @override
   Future<bool> saveRefreshedTokens({
     required int generation,
     required AuthTokens tokens,
@@ -160,6 +163,31 @@ void main() {
   test('never attaches a token when no base URL is configured', () {
     expect(
       ApiHostMatcher(baseUrl: '').matches(Uri.parse('https://api.example.com')),
+      isFalse,
+    );
+  });
+
+  test('respects case-insensitive authorization header from caller', () async {
+    await dio.get<Object?>(
+      'users/me',
+      options: Options(headers: {'authorization': 'Bearer caller-token'}),
+    );
+    expect(
+      adapter.requests.last.headers['authorization'],
+      'Bearer caller-token',
+    );
+    expect(
+      adapter.requests.last.extra.containsKey(RequestExtras.sessionGeneration),
+      isFalse,
+    );
+  });
+
+  test('attaches token without sessionGeneration while signing out', () async {
+    authority.isSigningOut = true;
+    await dio.delete<Object?>('push-token');
+    expect(authHeaderOfLastRequest(), 'Bearer secret-token');
+    expect(
+      adapter.requests.last.extra.containsKey(RequestExtras.sessionGeneration),
       isFalse,
     );
   });

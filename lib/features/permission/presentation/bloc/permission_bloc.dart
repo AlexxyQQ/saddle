@@ -5,6 +5,7 @@ import 'package:fpdart/fpdart.dart';
 import 'package:injectable/injectable.dart';
 
 import '../../../../core/error/failure.dart';
+import '../../../../core/generic/data/async_lock.dart';
 import '../../../../core/presentation/failure_text.dart';
 import '../../domain/enums/app_permission.dart';
 import '../../domain/enums/app_permission_status.dart';
@@ -42,24 +43,30 @@ class PermissionBloc extends Bloc<PermissionEvent, PermissionState> {
   final OpenPermissionSettingsUseCase _openSettings;
   final IsPermissionSkippedUseCase _isSkipped;
   final MarkPermissionSkippedUseCase _markSkipped;
+  final Map<AppPermission, AsyncLock> _osLocks = {};
+
+  AsyncLock _lockFor(AppPermission permission) =>
+      _osLocks.putIfAbsent(permission, AsyncLock.new);
 
   Future<void> _onChecked(
     PermissionChecked event,
     Emitter<PermissionState> emit,
-  ) async {
+  ) => _lockFor(event.permission).synchronized(() async {
     final result = await _check(permission: event.permission);
     emit(_withResult(event.permission, result));
-  }
+  });
 
   Future<void> _onRequested(
     PermissionRequested event,
     Emitter<PermissionState> emit,
   ) async {
     emit(state.copyWith(requesting: () => event.permission, error: () => null));
-    final result = await _request(permission: event.permission);
-    emit(
-      _withResult(event.permission, result).copyWith(requesting: () => null),
-    );
+    await _lockFor(event.permission).synchronized(() async {
+      final result = await _request(permission: event.permission);
+      emit(
+        _withResult(event.permission, result).copyWith(requesting: () => null),
+      );
+    });
   }
 
   Future<void> _onSkipped(

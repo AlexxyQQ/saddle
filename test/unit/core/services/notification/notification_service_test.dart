@@ -30,7 +30,9 @@ void main() {
   late _MockTaps taps;
   late _MockTokens tokens;
   late NotificationService service;
+  late _MockLogger logger;
   late StreamController<RemoteMessage> messages;
+  late StreamController<RemoteMessage> opened;
 
   setUpAll(() {
     registerFallbackValue(const RemoteMessage());
@@ -43,13 +45,20 @@ void main() {
     display = _MockDisplay();
     taps = _MockTaps();
     tokens = _MockTokens();
+    logger = _MockLogger();
     messages = StreamController<RemoteMessage>.broadcast();
+    opened = StreamController<RemoteMessage>.broadcast();
 
     when(() => settings.areEnabled).thenReturn(true);
     when(
       () => settings.setEnabled(value: any(named: 'value')),
     ).thenAnswer((_) async {});
     when(() => push.onMessage).thenAnswer((_) => messages.stream);
+    when(() => push.onMessageOpenedApp).thenAnswer((_) => opened.stream);
+    when(() => push.getInitialMessage()).thenAnswer((_) async => null);
+    when(
+      () => taps.openFromPayload(payload: any(named: 'payload')),
+    ).thenAnswer((_) async {});
     when(() => display.initialize()).thenAnswer((_) async {});
     when(() => display.cancelAll()).thenAnswer((_) async {});
     when(() => display.cancel(id: any(named: 'id'))).thenAnswer((_) async {});
@@ -67,13 +76,14 @@ void main() {
       display: display,
       taps: taps,
       tokens: tokens,
-      logger: _MockLogger(),
+      logger: logger,
     );
   });
 
   tearDown(() async {
     await service.dispose();
     await messages.close();
+    await opened.close();
   });
 
   group('initialize', () {
@@ -98,9 +108,9 @@ void main() {
 
     test('concurrent callers share a failed setup and can retry', () async {
       var attempts = 0;
-      when(() => taps.start()).thenAnswer((_) async {
+      when(() => display.initialize()).thenAnswer((_) async {
         if (++attempts == 1) {
-          throw StateError('listener setup failed');
+          throw StateError('plugin setup failed');
         }
       });
 
@@ -111,6 +121,72 @@ void main() {
       await service.initialize();
 
       expect(attempts, 2);
+      verify(() => tokens.start()).called(1);
+    });
+
+    test('a tap-router failure never disables push token sync', () async {
+      when(() => taps.start()).thenThrow(StateError('listener setup failed'));
+
+      await service.initialize();
+
+      verify(
+        () => push.registerBackgroundHandler(handler: any(named: 'handler')),
+      ).called(1);
+      verify(() => tokens.start()).called(1);
+      verify(
+        () => logger.error(
+          any(),
+          error: any(named: 'error'),
+          stackTrace: any(named: 'stackTrace'),
+        ),
+      ).called(1);
+    });
+
+    test('dispose allows initialize to run again', () async {
+      await service.initialize();
+      await service.dispose();
+      await service.initialize();
+
+      verify(() => taps.start()).called(2);
+      verify(() => tokens.start()).called(2);
+    });
+  });
+
+  group('OS-tray (FCM notification payload) taps', () {
+    test('onMessageOpenedApp routes through the tap router', () async {
+      await service.initialize();
+
+      opened.add(const RemoteMessage(data: {'type': 'home'}));
+      await pumpEventQueue();
+
+      verify(() => taps.openFromPayload(payload: {'type': 'home'})).called(1);
+    });
+
+    test('the initial message becomes the pending launch payload', () async {
+      when(
+        () => push.getInitialMessage(),
+      ).thenAnswer((_) async => const RemoteMessage(data: {'route': 'home'}));
+
+      await service.initialize();
+
+      verify(
+        () => taps.rememberLaunchPayload(payload: {'route': 'home'}),
+      ).called(1);
+    });
+
+    test('no initial message leaves the launch payload alone', () async {
+      await service.initialize();
+
+      verifyNever(
+        () => taps.rememberLaunchPayload(payload: any(named: 'payload')),
+      );
+    });
+
+    test('a failing initial-message read does not fail initialize', () async {
+      when(() => push.getInitialMessage()).thenThrow(StateError('boom'));
+
+      await service.initialize();
+
       verify(() => tokens.start()).called(1);
     });
   });

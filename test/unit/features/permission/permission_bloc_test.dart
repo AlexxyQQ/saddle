@@ -131,6 +131,34 @@ void main() {
     );
   });
 
+  test('a check never overlaps a request for the same permission', () async {
+    var running = 0;
+    var maxRunning = 0;
+    Future<Either<Failure, AppPermissionStatus>> osCall() async {
+      maxRunning = ++running > maxRunning ? running : maxRunning;
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+      running--;
+      return const Right(AppPermissionStatus.granted);
+    }
+
+    when(
+      () => permissions.check(permission: AppPermission.location),
+    ).thenAnswer((_) => osCall());
+    when(
+      () => permissions.request(permission: AppPermission.location),
+    ).thenAnswer((_) => osCall());
+    final bloc = build()
+      ..add(const PermissionRequested(AppPermission.location))
+      ..add(const PermissionChecked(AppPermission.location));
+
+    await pumpEventQueue(times: 50);
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+
+    expect(maxRunning, 1);
+    expect(bloc.state.isGranted(AppPermission.location), isTrue);
+    await bloc.close();
+  });
+
   group('PermissionRequested', () {
     blocTest<PermissionBloc, PermissionState>(
       'marks the permission as requesting, then stores the result',

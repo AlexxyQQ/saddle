@@ -24,7 +24,6 @@
   "one_type_per_file\nlib/core/services/logger/data/log_sinks.dart\nICrashReporter": 1,
   "one_type_per_file\nlib/core/services/logger/data/log_sinks.dart\nNoopCrashReporter": 1,
   "one_type_per_file\nlib/core/services/logger/data/log_sinks.dart\nCrashReporterSink": 1,
-  "data_boundary\nlib/core/services/notification/data/helpers/notification_channels.dart\npackage:flutter/material.dart": 1,
   "data_boundary\nlib/core/services/notification/data/notification_tap_router.dart\n../../navigation/presentation/navigation_service.dart": 1,
   "one_type_per_file\nlib/core/services/notification/data/push/push_messaging_client.dart\nFirebasePushMessagingClient": 1,
   "one_type_per_file\nlib/core/session/session.dart\nITokenStore": 1,

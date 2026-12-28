@@ -71,8 +71,12 @@ class SensorCrashAlertService implements ICrashAlertService {
   CrashPosition? _lastFix;
   Timer? _ticker;
   Timer? _deadline;
+  Completer<void>? _settingsReady;
   bool _started = false;
+  bool _starting = false;
+  bool _disposed = false;
   bool _armed = false;
+  int _generation = 0;
   double? _linkKmh;
   int? _linkAtMs;
   double? _gpsKmh;
@@ -90,38 +94,102 @@ class SensorCrashAlertService implements ICrashAlertService {
     _texts = texts;
     final countdown = current.countdown;
     if (changed && current.phase == CrashPhase.counting && countdown != null) {
-      unawaited(_show(countdown: countdown));
+      if (countdown.hasExpired(nowMs: _clock())) {
+        unawaited(_expire());
+      } else {
+        unawaited(_show(countdown: countdown));
+      }
     }
   }
 
   @override
   Future<void> start() async {
-    if (_started || !_platform.supported) {
+    if (_started || _disposed || !_platform.supported) {
       return;
     }
     _started = true;
+    final settingsReady = _settingsReady = Completer<void>();
     _onTelemetry(_link.currentTelemetry);
     _subscriptions
-      ..add(_repository.watchSettings().listen(_onSettings))
-      ..add(_link.status.listen(_onLinkStatus))
-      ..add(_link.telemetry.listen(_onTelemetry))
-      ..add(_platform.impacts().listen(_onImpact))
-      ..add(_platform.motions().listen(_onMotion))
-      ..add(_platform.okPresses().listen((_) => unawaited(confirmOk())));
+      ..add(
+        _repository.watchSettings().listen(
+          (settings) {
+            _onSettings(settings);
+            if (!settingsReady.isCompleted) {
+              settingsReady.complete();
+            }
+          },
+          onError: (Object error, StackTrace stack) {
+            _logError('Crash alert settings failed', error, stack);
+            if (!settingsReady.isCompleted) {
+              settingsReady.complete();
+            }
+          },
+          onDone: () {
+            if (!settingsReady.isCompleted) {
+              settingsReady.complete();
+            }
+          },
+        ),
+      )
+      ..add(
+        _link.status.listen(
+          _onLinkStatus,
+          onError: (Object error, StackTrace stack) =>
+              _logError('Crash alert link status failed', error, stack),
+        ),
+      )
+      ..add(
+        _link.telemetry.listen(
+          _onTelemetry,
+          onError: (Object error, StackTrace stack) =>
+              _logError('Crash alert telemetry failed', error, stack),
+        ),
+      )
+      ..add(
+        _platform.impacts().listen(
+          _onImpact,
+          onError: (Object error, StackTrace stack) =>
+              _logError('Crash alert impacts failed', error, stack),
+        ),
+      )
+      ..add(
+        _platform.motions().listen(
+          _onMotion,
+          onError: (Object error, StackTrace stack) =>
+              _logError('Crash alert motions failed', error, stack),
+        ),
+      )
+      ..add(
+        _platform.okPresses().listen(
+          (_) => unawaited(confirmOk()),
+          onError: (Object error, StackTrace stack) =>
+              _logError('Crash alert OK press failed', error, stack),
+        ),
+      );
+    await settingsReady.future;
+    if (_disposed) {
+      return;
+    }
     await _guarded(_restore);
   }
 
   @override
   Future<void> confirmOk() async {
-    if (current.phase != CrashPhase.counting) {
+    if (!_starting && current.phase != CrashPhase.counting) {
       return;
     }
+    final generation = ++_generation;
+    _starting = false;
     _deadline?.cancel();
     _deadline = null;
     await _guarded(() async {
       await _platform.clearAlert();
       await _local.clearCountdown();
     });
+    if (_disposed || generation != _generation) {
+      return;
+    }
     _detector.reset();
     _emit(CrashAlertStatus(messageMode: _platform.messageMode));
   }
@@ -156,6 +224,13 @@ class SensorCrashAlertService implements ICrashAlertService {
   @override
   @disposeMethod
   Future<void> dispose() async {
+    _disposed = true;
+    _generation++;
+    _starting = false;
+    final settingsReady = _settingsReady;
+    if (settingsReady != null && !settingsReady.isCompleted) {
+      settingsReady.complete();
+    }
     _ticker?.cancel();
     _deadline?.cancel();
     await _fixes?.cancel();
@@ -270,34 +345,58 @@ class SensorCrashAlertService implements ICrashAlertService {
     } else {
       unawaited(_fixes?.cancel());
       _fixes = null;
+      _lastFix = null;
+      _gpsKmh = null;
+      _gpsAtMs = null;
       _detector.reset();
     }
   }
 
   Future<void> _begin({required bool isTest}) async {
-    if (current.phase != CrashPhase.idle) {
+    if (_disposed || _starting || current.phase != CrashPhase.idle) {
       return;
     }
-    final now = _clock();
-    CrashPosition? position = _lastFix;
-    if (position == null) {
-      await _guarded(() async => position = await _positions.lastKnown());
+    _starting = true;
+    final generation = ++_generation;
+    try {
+      final now = _clock();
+      CrashPosition? position = _lastFix;
+      if (position == null) {
+        await _guarded(() async => position = await _positions.lastKnown());
+      }
+      if (_disposed || generation != _generation) {
+        return;
+      }
+      final countdown = CrashCountdown(
+        startedAtMs: now,
+        deadlineMs: now + CrashCountdown.length.inMilliseconds,
+        isTest: isTest,
+        position: position,
+      );
+      await _guarded(
+        () => _local.writeCountdown(
+          countdown: CrashCountdownModel.fromEntity(countdown: countdown),
+        ),
+      );
+      if (_disposed || generation != _generation) {
+        await _guarded(_local.clearCountdown);
+        return;
+      }
+      await _enterCounting(countdown: countdown, generation: generation);
+    } finally {
+      if (generation == _generation) {
+        _starting = false;
+      }
     }
-    final countdown = CrashCountdown(
-      startedAtMs: now,
-      deadlineMs: now + CrashCountdown.length.inMilliseconds,
-      isTest: isTest,
-      position: position,
-    );
-    await _guarded(
-      () => _local.writeCountdown(
-        countdown: CrashCountdownModel.fromEntity(countdown: countdown),
-      ),
-    );
-    await _enterCounting(countdown: countdown);
   }
 
-  Future<void> _enterCounting({required CrashCountdown countdown}) async {
+  Future<void> _enterCounting({
+    required CrashCountdown countdown,
+    required int generation,
+  }) async {
+    if (_disposed || generation != _generation) {
+      return;
+    }
     _emit(
       CrashAlertStatus(
         phase: CrashPhase.counting,
@@ -330,17 +429,37 @@ class SensorCrashAlertService implements ICrashAlertService {
   }
 
   Future<void> _restore() async {
+    if (_disposed || _starting || current.phase != CrashPhase.idle) {
+      return;
+    }
+    final generation = _generation;
     final stored = await _local.readCountdown();
-    if (stored == null) {
+    if (stored == null ||
+        _disposed ||
+        generation != _generation ||
+        _starting ||
+        current.phase != CrashPhase.idle) {
       return;
     }
     if (await _platform.takeOkPressed()) {
+      if (_disposed || generation != _generation) {
+        return;
+      }
       await _local.clearCountdown();
       await _platform.clearAlert();
       return;
     }
+    if (_disposed ||
+        generation != _generation ||
+        _starting ||
+        current.phase != CrashPhase.idle) {
+      return;
+    }
     final countdown = stored.toEntity();
     if (countdown.hasExpired(nowMs: _clock())) {
+      if (!countdown.isTest && _texts == null) {
+        return;
+      }
       _emit(
         CrashAlertStatus(
           phase: CrashPhase.counting,
@@ -352,20 +471,32 @@ class SensorCrashAlertService implements ICrashAlertService {
       await _expire();
       return;
     }
-    await _enterCounting(countdown: countdown);
+    await _enterCounting(countdown: countdown, generation: generation);
   }
 
   Future<void> _expire() async {
     final countdown = current.countdown;
-    if (current.phase != CrashPhase.counting || countdown == null) {
+    if (_disposed ||
+        current.phase != CrashPhase.counting ||
+        countdown == null) {
       return;
     }
+    if (!countdown.isTest && _texts == null) {
+      return;
+    }
+    final generation = _generation;
     _deadline?.cancel();
     _deadline = null;
     await _guarded(() async {
       await _local.clearCountdown();
       await _platform.clearAlert();
     });
+    if (_disposed ||
+        generation != _generation ||
+        current.phase != CrashPhase.counting ||
+        current.countdown != countdown) {
+      return;
+    }
     if (countdown.isTest) {
       _emit(current.copyWith(phase: CrashPhase.finished));
       return;
@@ -404,6 +535,9 @@ class SensorCrashAlertService implements ICrashAlertService {
           text: body,
         );
       });
+      if (_disposed || generation != _generation) {
+        return;
+      }
       deliveries[i] = deliveries[i].copyWith(status: result);
       _emit(current.copyWith(deliveries: List.of(deliveries)));
     }
@@ -416,16 +550,14 @@ class SensorCrashAlertService implements ICrashAlertService {
     }
   }
 
+  void _logError(String message, Object error, StackTrace stack) =>
+      AppLogger.warning(message, error: error, stackTrace: stack, name: _name);
+
   Future<void> _guarded(Future<void> Function() action) async {
     try {
       await action();
     } on Object catch (error, stack) {
-      AppLogger.warning(
-        'Crash alert step failed',
-        error: error,
-        stackTrace: stack,
-        name: _name,
-      );
+      _logError('Crash alert step failed', error, stack);
     }
   }
 }
